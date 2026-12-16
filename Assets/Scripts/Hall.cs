@@ -1,0 +1,163 @@
+using UnityEngine;
+using System.Collections.Generic;
+
+namespace EmberMine
+{
+    public sealed partial class MineRun
+    {
+        const string SaveKey="Mine6.Entry",KnownKey="Mine6.Seen",MedalKey="Mine6.Notes";
+        static bool testing=false;
+        bool hall,paused;
+        int role,selected,tab,page,notes;
+        string record;
+        readonly HashSet<Item> seenItems=new HashSet<Item>();
+        static readonly string[] medals={"","完成一个小关","击败一位首领","踏入隐藏房","拥有神话武器","在时限内完成试炼","突破九个小关"};
+        static readonly string[] jobs={"矿灯术士","铁卫","夜行者"};
+        static readonly string[] actors={"wizzard_m","knight_m","elf_f"};
+        static readonly string[] traits={"雷潮冷却缩短 0.5 秒","护甲上限 +1","移速 +10% · 冲刺冷却 −15%"};
+        bool Earned(int id)=>(notes&(1<<id))!=0;
+        void InitHall(){
+            hall=!testing;paused=false;
+            if(!testing){
+                notes=PlayerPrefs.GetInt(MedalKey,0);
+                foreach(var str in PlayerPrefs.GetString(KnownKey,"").Split(','))
+                    if(int.TryParse(str,out var n)&&book.ContainsKey((Item)n))seenItems.Add((Item)n);
+                record=PlayerPrefs.GetString(SaveKey,"");
+            }
+            seenItems.Add(Item.Sword);
+        }
+        void Note(int i){
+            if(Earned(i))return;
+            notes|=1<<i;
+            if(!testing){PlayerPrefs.SetInt(MedalKey,notes);PlayerPrefs.Save();}
+        }
+        void Discover(Item w){
+            if(!seenItems.Add(w)||testing)return;
+            PlayerPrefs.SetString(KnownKey,string.Join(",",System.Linq.Enumerable.Select(seenItems,a=>(int)a)));PlayerPrefs.Save();
+        }
+        void SaveEntry(){
+            var list=new List<int>{runSeed,stage,role,health,armor,coins,slot,hearts,kills};
+            foreach(var w in inventory)list.Add((int)w);
+            list.AddRange(upgrade);list.AddRange(perks);list.Add(offerings);
+            record=string.Join(",",list);
+            if(!testing){PlayerPrefs.SetString(SaveKey,record);PlayerPrefs.Save();}
+        }
+        void EndEntry(){
+            record="";
+            if(!testing){PlayerPrefs.DeleteKey(SaveKey);PlayerPrefs.Save();}
+        }
+        bool Restore(){
+            if(string.IsNullOrEmpty(record))return false;
+            var data=record.Split(',');
+            int legacyLength=15+perks.Length;
+            if(data.Length!=legacyLength&&data.Length!=legacyLength+1)return false;
+            int[] v=new int[data.Length];
+            for(int i=0;i<v.Length;i++)if(!int.TryParse(data[i],out v[i])||(i>0&&v[i]<0))return false;
+            int trades=v.Length==legacyLength?0:v[legacyLength];
+            if(v[1]>8||v[2]>2||v[3]<1||v[3]>10||trades>9||v[6]>2||v[7]>3||v[9+v[6]]==0)return false;
+            for(int i=0;i<3;i++)if(v[i+9]>book.Count||v[i+12]>2)return false;
+            for(int i=0;i<perks.Length;i++)if(v[15+i]>(i<4?3:1))return false;
+            if(v[3]>6+v[7]+v[15+23]-trades || v[4]>3+v[15+21]+(v[2]==1?1:0)+trades)return false;
+            offerings=trades;role=selected=v[2];runSeed=v[0];stage=v[1];health=v[3];armor=v[4];coins=v[5];slot=v[6];hearts=v[7];kills=v[8];
+            idle=Cycle(actors[role]+"_idle");run=Cycle(actors[role]+"_run");
+            for(int i=0;i<3;i++){inventory[i]=(Item)v[9+i];upgrade[i]=v[12+i];}
+            ResetPerks(runSeed);
+            System.Array.Copy(v,15,perks,0,perks.Length);
+            choosing=complete=hall=paused=false;restoreIn=0;LoadStage();return true;
+        }
+        void Begin(int value){
+            hall=paused=false;NewRun(value);SaveEntry();Sound(3);
+        }
+        void OpenHall(){
+            tab=page=0;selected=role;paused=health>0&&!complete;hall=true;
+        }
+        void Resume(){
+            if(paused){hall=paused=false;waitingClick=true;return;}
+            if(!string.IsNullOrEmpty(record)&&Restore())return;
+            tab=1;
+        }
+        void ReadHall(){
+            if(Input.GetKeyDown(KeyCode.Escape)){
+                if(tab!=0)tab=0;else if(paused)Resume();return;
+            }
+            if(tab==1){
+                int choice=NumberKey();
+                if(choice>=0&&(choice==0||Earned(choice)))selected=choice;
+            }
+            if(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)){
+                if(tab==0)Resume();else if(tab==1)StartSelected();
+            }
+        }
+        void StartSelected(){
+            role=selected;Begin(seed==0?Random.Range(1,99999999):seed);
+        }
+        void Shade(float width)=>Box(new Rect(-1000,-1000,width+2000,2540),new Color(.012f,.016f,.052f,.79f));
+        bool ActionButton(float x,float y,float w,float h,string label,Color c){
+            var rect=new Rect(x,y,w,h);
+            bool hover=rect.Contains(Event.current.mousePosition);
+            Frame(rect,hover?gold:c);
+            if(hover)Box(new Rect(x+2,y+2,w-4,h-4),new Color(.2f,.38f,.48f,.48f));
+            Label(x+3,y,w-6,h,label,hover?gold:c,14);
+            return GUI.Button(rect,GUIContent.none,GUIStyle.none);
+        }
+        void DrawHall(float width){
+            Shade(width);
+            float cx=width*.5f,x=cx-311;
+            Box(new Rect(x,53,622,2),edge);Box(new Rect(cx-48,52,96,4),gold);
+            if(tab==0){
+                Label(0,74,width,29,"E M B E R    /    M I N E",gold,14);
+                Label(0,98,width,65,"余 烬 矿 坑",Color.white,40);
+                Label(0,162,width,28,"三片遗迹     ·     九层深井     ·     一把短剑",aqua,14);
+                for(int i=0;i<3;i++){
+                    float pos=cx+(i-1)*112;
+                    SpriteIcon(art.Icon(actors[i]+"_idle_anim_f"+((int)(Time.unscaledTime*6)%4)),pos,243,76);
+                }
+                bool can=paused||!string.IsNullOrEmpty(record);
+                if(ActionButton(cx-166,305,332,46,paused?"继续探索":can?"继续上次冒险   /   小关入口":"选择角色    ·    开始冒险",gold))Resume();
+                if(can&&ActionButton(cx-166,360,332,38,"开启新冒险",aqua))tab=1;
+                if(ActionButton(cx-166,can?407:367,161,38,"武器图鉴   "+seenItems.Count+" / 40",muted)){tab=2;page=0;}
+                if(ActionButton(cx+5,can?407:367,161,38,"成就与解锁",muted))tab=3;
+                if(!Application.isEditor&&ActionButton(cx-63,502,126,28,"退出游戏",muted))Application.Quit();
+                Label(0,465,width,32,"Enter  确认       Esc  暂停或返回       M  声音"+(mutedAudio?"关":"开"),muted,12);
+                return;
+            }
+            Label(x,62,622,45,tab==1?"选择探险者":tab==2?"兵 装 图 鉴":"远 征 成 就",gold,23);
+            if(tab==1){
+                for(int i=0;i<3;i++){
+                    float a=x+i*210;
+                    bool open=i==0||Earned(i);
+                    Frame(new Rect(a,126,202,223),i==selected?gold:edge,2);
+                    GUI.color=open?Color.white:Color.gray;
+                    SpriteIcon(art.Icon(actors[i]+"_idle_anim_f0"),a+101,195,84);GUI.color=Color.white;
+                    Label(a,246,202,30,jobs[i],open?aqua:muted,18);
+                    Label(a+8,277,186,54,open?traits[i]:medals[i]+"后解锁",open?Color.white:muted);
+                    if(open&&GUI.Button(new Rect(a,126,202,223),GUIContent.none,GUIStyle.none))selected=i;
+                }
+                if(ActionButton(cx-145,371,290,47,string.IsNullOrEmpty(record)?"带上短剑出发":"出发并替换旧进度",gold)){StartSelected();return;}
+            }else if(tab==2){
+                for(int i=0;i<8;i++){
+                    Item w=(Item)(page*8+i+1);
+                    var entry=book[w];bool found=seenItems.Contains(w);
+                    float a=x+i%2*314,b=115+i/2*80;
+                    Frame(new Rect(a,b,308,73),found?Rarity[entry.grade]:edge);
+                    SpriteIcon(entry.icon,a+34,b+36,41);
+                    Label(a+64,b+4,239,23,(found?"已收集   ":"未收集   ")+entry.name,Rarity[entry.grade],14,true);
+                    Label(a+64,b+25,239,19,Rating(entry),muted,11,true);
+                    Label(a+64,b+42,238,30,entry.description,Color.white,11,true);
+                }
+                if(ActionButton(x,451,110,36,"上一页",aqua))page=(page+4)%5;
+                if(ActionButton(x+512,451,110,36,"下一页",aqua))page=(page+1)%5;
+                Label(0,488,width,24,(page+1)+"  /  5",muted);
+            }else{
+                for(int i=1;i<medals.Length;i++){
+                    float y=63+i*55;
+                    Frame(new Rect(x+44,y,534,44),Earned(i)?gold:edge);
+                    SpriteIcon(PerkIcon(i+4),x+78,y+22,28);
+                    Label(x+110,y,333,44,medals[i]+(i<=2?"     ·     解锁"+jobs[i]:""),Color.white,14,true);
+                    Label(x+445,y,130,44,Earned(i)?"已达成":"未达成",Earned(i)?gold:muted);
+                }
+            }
+            if(ActionButton(cx-70,451,140,36,"返回大厅",aqua))tab=0;
+        }
+    }
+}

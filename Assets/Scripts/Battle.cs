@@ -14,7 +14,8 @@ namespace EmberMine
             if(clip=="Tiny/impact_ring_frost"||clip=="Pixogen/WaterWave"){
                 body.sortingOrder=3; body.color=new Color(1,1,1,.5f);
             }
-            effects.Add(new Effect {body=body,frames=frames,fps=clip.StartsWith("Tiny/")?18:clip.StartsWith("Manu/")?50:clip=="Cethiel/Fire"?15:clip=="Cethiel/Ice"?34:24});
+            if(clip.StartsWith("Mira/") && (clip.Contains("spawn")||clip.Contains("wheel")||clip.Contains("aegis")||clip.Contains("glyph")||clip.Contains("keystone")||clip.Contains("circle")||clip.Contains("eye")))body.sortingOrder=3;
+            effects.Add(new Effect {body=body,frames=frames,fps=clip=="Mira/danger_spawn_warning"?frames.Length/1.15f:clip.StartsWith("Mira/")?20:clip.StartsWith("Tiny/")?18:clip.StartsWith("Manu/")?50:clip=="Cethiel/Fire"?15:clip=="Cethiel/Ice"?34:24});
         }
         void TickFx(float dt)
         {
@@ -26,24 +27,30 @@ namespace EmberMine
                 else e.body.sprite=e.frames[frame];
             }
         }
-        void Fire(Vector2 origin,Vector2 dir,bool enemy,int power=1,int style=0)
+        static readonly string[] BoltArt={"plasma_projectile","fireball","","spark_orb","void_projectile","arcane_projectile","ice_shard","fireball","arcane_missile"};
+        void Fire(Vector2 origin,Vector2 dir,bool enemy,int power=1,int style=0,bool ally=false)
         {
             var body=Draw(enemy?"Ember":"Spark",glow,origin,8,enemy?.95f:.7f);
             body.color=enemy?new Color(1,.04f,.15f):new Color(.12f,.94f,1);
-            Child(body,glow,Vector2.zero,.45f,Color.white,9);
-            if(!enemy && style==1) body.color=new Color(1,.39f,.08f);
-            if(!enemy && style==3) body.color=new Color(1,.85f,.15f);
-            if(!enemy && style==4) body.color=new Color(.86f,.17f,1);
+            if(enemy)Child(body,glow,Vector2.zero,.45f,Color.white,9);
             if(!enemy && style==2)
             {
                 body.sprite=art.Strip("Kitchen/crescent_slash")[3];
                 body.color=Color.white;
                 body.transform.localScale=Vector3.one*2.4f;
                 body.transform.rotation=Quaternion.Euler(0,0,Angle(dir));
-                body.transform.GetChild(0).gameObject.SetActive(false);
             }
-            shots.Add(new Shot{body=body,velocity=dir*(enemy?5.2f+.42f*Act:style==2?12:17),
-                style=style,enemy=enemy,damage=power+level,life=enemy?4:1.45f});
+            Sprite[] frames=null;
+            if(!enemy && style!=2){
+                frames=art.Strip("Mira/"+BoltArt[style]);
+                body.sprite=frames[0];body.color=Color.white;
+                body.transform.rotation=Quaternion.Euler(0,0,Angle(dir));
+                body.transform.localScale=Vector3.one*(style==7?1.9f:1.4f);
+            }
+            shots.Add(new Shot{body=body,anim=frames,passes=enemy?0:perks[11]+(style==4?1:0),
+                bounce=!enemy&&Has(10),seeking=!enemy&&(Has(9)||(ally?pet==Item.Covenant:Equipped==Item.Scatter||Equipped==Item.Comet)),
+                velocity=dir*(!enemy&&Has(37)?1.4f:1)*(enemy?5.6f+.46f*Act:style==2?12:17),
+                style=style,enemy=enemy,damage=power,life=enemy?4:1.45f});
         }
         // The cut works at swing startup and for a short active interval, never during recovery.
         float parryTime,parryReach,parryArc;
@@ -69,8 +76,10 @@ namespace EmberMine
             }else{
                 s.enemy=false;
                 s.velocity=(s.velocity.sqrMagnitude>.0001f?-s.velocity.normalized:parryDirection)*13f;
-                s.damage=5+level+perks[1]*2;s.life=1.6f;s.style=5;
-                s.body.color=new Color(.04f,1,.82f);
+                s.damage=(5+level+perks[1]*2)*(Has(14)?2:1);s.seeking=Has(9);s.bounce=Has(10);s.passes=perks[11];Sound(3,.35f);s.life=1.6f;s.style=5;
+                s.anim=art.Strip("Mira/arcane_projectile");
+                s.body.transform.rotation=Quaternion.Euler(0,0,Angle(s.velocity));
+                s.body.color=new Color(.15f,1,.92f);
                 s.body.transform.localScale=Vector3.one*1.15f;
                 Fx("Magic/spark",p,1.68f);
                 Fx("Tiny/hit_spark_frost",p,1.4f,Angle(s.velocity));
@@ -80,36 +89,51 @@ namespace EmberMine
         void Storm()
         {
             skill=StormDelay; grace=Mathf.Max(.4f,grace);
-            Fx("Pixogen/WaterWave",player,5.2f);
+            int power=(6+level)*(Has(26)?2:1);
+            Sound(4); BlastProps(player,Has(26)?8:5,power);
+            Fx("Mira/arcane_keystone",player,6.3f);
             Fx("Tiny/impact_ring_frost",player,8f);
             for(int i=mobs.Count-1;i>=0;i--)
             {
                 var m=mobs[i];
                 Vector2 p=m.body.transform.position;
-                if((p-player).sqrMagnitude>49 || !Visible(p)) continue;
+                if((p-player).sqrMagnitude>(Has(26)?100:49) || !Visible(p)) continue;
                 Fx("Pixogen/ElectricLighting1",p+Vector2.up*1.08f,5.4f);
-                Hurt(i,4+level,"Tiny/zap_frost",.75f);
+                Hurt(i,power,"Tiny/zap_frost",.75f);
             }
             foreach(var s in shots)
-                if(s.enemy && Vector2.Distance(player,s.body.transform.position)<5) s.life=0;
+                if(s.enemy && Vector2.Distance(player,s.body.transform.position)<(Has(26)?8:5)) s.life=0;
         }
         void Hurt(int index,int damage,string effect,float push)
         {
             var m=mobs[index];
             Vector2 p=m.body.transform.position;
+            bool crit=Has(7)&&Random.value<.2f;
+            damage+=Has(35)&&armor==MaxArmor?1:0;
+            if(Has(29)&&health*2<=MaxLife)damage=Mathf.CeilToInt(1.4f*damage);
+            if(Has(34)&&m.boss)damage=Mathf.CeilToInt(1.3f*damage);
+            if(Has(39)&&m.hp*10<m.max*3)damage=Mathf.CeilToInt(1.5f*damage);
+            if(crit)damage*=2;
+            if(m.type==1&&Vector2.Dot((player-p).normalized,m.facing)>.4f)damage=Mathf.Max(1,damage/3);
+            FloatText(p,damage,crit);
             m.hp-=damage; m.flash=.1f; shake=Mathf.Max(shake,push*.16f);
             Fx(effect,p,2.1f);
             if(m.hp<=0)
             {
-                coins+=m.boss?30:3;
+                kills++;freeze=m.boss?.09f:.027f;
+                Sound(2,.44f);
+                if(Has(8)&&kills%12==0)health=Mathf.Min(MaxLife,health+1);
+                if(Has(20))ready=0;
+                if(Has(13)&&kills%5==0){
+                    if(!ghost)ghost=Draw("Echo",art.Icon("angel_idle_anim_f0"),player,6,.8f);
+                    ghost.color=new Color(.5f,.9f,1,.78f);ghostTime=8;ghostTick=0;
+                }
+                coins+=m.boss?24:1;
                 Fx(m.boss?"Kitchen/arcane_burst":"Tiny/explosion_arcane",p,m.boss?6:2);
                 Destroy(m.body.gameObject);mobs.RemoveAt(index);
                 if(mobs.Count==0)
                 {
-                    foreach(var s in shots) if(s.enemy) s.life=0;
-                    foreach(var g in gates) Destroy(g.gameObject);
-                    gates.Clear();
-                    if(health>0) ClearRoom();
+                    FinishWave();
                     Fx("Pixogen/Explosion_03",p,2.4f);
                 }
             }
@@ -118,8 +142,18 @@ namespace EmberMine
         void DamagePlayer()
         {
             if(grace>0||health<=0||complete) return;
-            if(shields>0) shields--;else health--;
-            grace=1;shake=.17f;
+            if(shields>0)shields--;
+            else{
+                restoreIn=Has(22)?2.5f:4;
+                if(armor>0){
+                    armor--;
+                    if(armor==0&&Has(30))foreach(var bolt in shots)if(bolt.enemy&&Vector2.Distance(player,bolt.body.transform.position)<6)bolt.life=0;
+                    if(armor==0)Fx("Mira/shock_impact_ring",player,2.7f);
+                }else health--;
+            }
+            Sound(4,.6f);
+            if(health<=0)EndEntry();
+            grace=.8f;shake=.17f;
             Fx("Pixogen/VoidShield",player,2.6f);
         }
         void TickShots(float dt)
@@ -128,12 +162,32 @@ namespace EmberMine
             {
                 var s=shots[i]; s.life-=dt;
                 Vector2 p=s.body.transform.position;
+                if(s.seeking){
+                    Vector2 seek=Vector2.zero;float nearest=81;
+                    foreach(var mob in mobs){
+                        var delta=(Vector2)mob.body.transform.position-p;
+                        if(s.hits!=null&&s.hits.Contains(mob)||delta.sqrMagnitude>=nearest)continue;
+                        seek=delta;nearest=delta.sqrMagnitude;
+                    }
+                    if(seek.sqrMagnitude>.001f){
+                        s.velocity=Turn(s.velocity,Mathf.Clamp(Vector2.SignedAngle(s.velocity,seek),-480*dt,480*dt));
+                        s.body.transform.rotation=Quaternion.Euler(0,0,Angle(s.velocity));
+                    }
+                }
+                if(s.anim!=null)s.body.sprite=s.anim[(int)(clock*14)%s.anim.Length];
                 int count=1+(int)(s.velocity.magnitude*dt/.2f);
                 for(int j=0;j<count && s.life>0;j++)
                 {
                     p+=s.velocity*(dt/count);
-                    if(!Clear(p,.08f,mobs.Count>0))
-                    {s.life=0;Fx("Tiny/hit_spark_mono",p,.85f);break;}
+                    if(!s.enemy && HitProp(p,s.damage)){s.life=0;break;}
+                    if(!Clear(p,.08f,Fighting))
+                    {
+                        if(s.bounce){
+                            s.bounce=false;p-=s.velocity*(dt/count);
+                            if(!Clear(p+Vector2.right*s.velocity.x*(dt/count),.08f,Fighting))s.velocity.x*=-1;else s.velocity.y*=-1;
+                            s.body.transform.rotation=Quaternion.Euler(0,0,Angle(s.velocity));continue;
+                        }
+                        s.life=0;Fx("Tiny/hit_spark_mono",p,.85f);break;}
                     if(s.enemy)
                     {
                         if(TryParry(s,p))break;
@@ -142,20 +196,30 @@ namespace EmberMine
                     else for(int k=mobs.Count-1;k>=0;k--)
                     {
                         var m=mobs[k];
-                        if(m==s.pierced || Vector2.Distance(p,m.body.transform.position)>(m.boss?1.9f:.61f)) continue;
-                        if(s.style==3){
-                            Fx("Magic/Lightning",p,4.2f);
+                        if((s.hits!=null&&s.hits.Contains(m)) || Vector2.Distance(p,m.body.transform.position)>(m.boss?1.9f:.61f)) continue;
+                        if(s.style==3||s.style==7){
+                            bool flame=s.style==7;
+                            if(flame){Fx("Mira/fire_burst",p,4.8f);BlastProps(p,2.7f,s.damage);}
+                            else Fx("Mira/lightning_strike",p+Vector2.up*1.2f,4.1f);
                             for(int z=mobs.Count-1;z>=0;z--){
                                 var near=mobs[z];
-                                if(near==m || ((Vector2)near.body.transform.position-p).sqrMagnitude<4.84f)
-                                    Hurt(z,near==m?s.damage:2+level,"Magic/spark",.12f);
+                                if(near==m || ((Vector2)near.body.transform.position-p).sqrMagnitude<(flame?7.29f:4.84f))
+                                    Hurt(z,near==m?s.damage:flame?5+level:3+level,"Magic/spark",.12f);
                             }
                         }else{
+                            if(s.style==6){m.slow=1.5f;Fx(s.hits==null?"Mira/ice_shatter":"Mira/frost_nova",p,2.1f);}
+                            if(s.style==8)Fx("Mira/void_collapse",p,2.2f);
                             if(s.style==4)Fx("Magic/Dark-Bolt",p,2.75f);
                             if(s.style==5)Fx("Manu/6",p+Vector2.down*.68f,3.5f);
                             if(s.style==1)Fx("Magic/Fire-bomb",p+Vector2.up*.55f,1.85f);
                             Hurt(k,s.damage,s.style==5?"Magic/spark":"Kitchen/electric_impact",.12f);
-                            if(s.style==4 && s.pierced==null){s.pierced=m;break;}
+                            
+                        }
+                        if(Has(12))for(int z=mobs.Count-1;z>=0;z--)
+                            if(mobs[z]!=m&&((Vector2)mobs[z].body.transform.position-p).sqrMagnitude<4)Hurt(z,2,"Magic/spark",0);
+                        if(s.passes-->0){
+                            if(s.hits==null)s.hits=new System.Collections.Generic.HashSet<Mob>();
+                            s.hits.Add(m);break;
                         }
                         s.life=0;break;
                     }
@@ -193,9 +257,13 @@ namespace EmberMine
         }
         void TickEnemies(float dt)
         {
-            foreach(var m in mobs)
+            TickThreats(dt);
+            for(int k=mobs.Count-1;k>=0;k--)
             {
+                var m=mobs[k];
+                if(ActionFor(m,k,dt))continue;
                 Vector2 p=m.body.transform.position,delta=player-p;
+                m.slow-=dt;
                 bool line=Visible(p), casting=m.ranged && line && delta.magnitude<11;
                 if(casting)
                 {
@@ -207,7 +275,7 @@ namespace EmberMine
                         if(m.boss) BossPattern(m,p,delta.normalized);
                         else for(int i=-1;i<=1;i++) Fire(p,Turn(delta.normalized,i*13),true);
                         Fx("Tiny/sparkle_ember",p,2);
-                        m.cast=m.boss?(m.hp<m.max*.5f?1.04f:1.5f):2.25f;
+                        m.cast=m.boss?(m.hp<m.max*.5f?1.00f:1.43f):2.2f-Act*.1f;
                     }
                 }
                 bool stop=(casting && delta.magnitude<(m.boss?5.4f:6f))||delta.magnitude<.94f;
@@ -222,12 +290,12 @@ namespace EmberMine
                         Vector2 away=p-(Vector2)other.body.transform.position;
                         if(away.sqrMagnitude<2.05f) dir+=away.normalized*(1.5f-away.magnitude)*1.6f;
                     }
-                    m.body.transform.position=Move(p,Vector2.ClampMagnitude(dir,1)*m.speed*dt,m.boss?2.1f:.36f,true);
+                    m.body.transform.position=Move(p,Vector2.ClampMagnitude(dir,1)*m.speed*(m.slow>0?(m.boss?.78f:.5f):1)*dt,m.boss?2.1f:.36f,true);
                 }
                 if(delta.sqrMagnitude<.8f && delta.sqrMagnitude>.0001f)
                     m.body.transform.position=Move(p,-delta.normalized*dt*2f,.36f,true);
                 m.flash-=dt;
-                m.body.color=m.flash>0?new Color(1,.45f,.46f):casting&&m.cast<.35f?new Color(1,.55f,.22f):Color.white;
+                m.body.color=m.flash>0?new Color(1,.45f,.46f):casting&&m.cast<.35f?new Color(1,.55f,.22f):m.slow>0?new Color(.36f,.83f,1):m.elite?new Color(1,.72f,.42f):Color.white;
                 m.body.flipX=delta.x<0;
                 m.body.sprite=m.frames[(int)(clock*(stop?5:9))%4];
                 if(delta.magnitude<(m.boss?1.95f:1f)&&line) DamagePlayer();

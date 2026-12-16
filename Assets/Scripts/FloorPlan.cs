@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace EmberMine
 {
-    public enum RoomKind { Entrance, Battle, Elite, Treasure, Encounter, Boss, Exit }
+    public enum RoomKind { Entrance, Battle, Elite, Treasure, Encounter, Boss, Exit, Forge, Draw, Shrine, Trial, Fusion, Camp, Secret }
 
     // Pure C# so the floor plan can be tested without starting the editor.
     public sealed class FloorPlan
@@ -12,6 +12,7 @@ namespace EmberMine
         public const int Width = Side * PitchX, Height = Side * PitchY;
         public sealed class Room
         {
+            public int shape;
             public int Col, Row, Rx, Ry, Distance;
             public int X => Col * PitchX + PitchX / 2;
             public int Y => Row * PitchY + PitchY / 2;
@@ -24,6 +25,7 @@ namespace EmberMine
         public int Chapter => Stage/3;
         public bool HasBoss => Stage%3==2;
         public bool IsShop { get; }
+        public Room Secret {get;private set;}
         public Room Treasure { get; private set; }
         public Room Encounter { get; private set; }
         public static int StageSeed(int run,int stage) => unchecked(run + stage*486187739);
@@ -33,6 +35,7 @@ namespace EmberMine
         public Room Start => Rooms[0];
         public Room EndRoom { get; private set; }
         readonly Random rng;
+        readonly List<RoomKind> sites=new List<RoomKind>();
         static readonly int[] DX = {0,1,0,-1}, DY = {1,0,-1,0};
 
         public bool Open(int x,int y) => x>=0 && x<Width && y>=0 && y<Height && Ground[x,y];
@@ -57,7 +60,16 @@ namespace EmberMine
             int eventIndex=(stage%3+rotation)%3;
             IsShop=eventIndex==0 || (eventIndex==2 && new Random(Seed^0xA813).Next(2)==0);
             rng=new Random(Seed);
-            int count=rng.Next(12,19);
+            // Pick 3 or 4 of 7 without replacement. Each type has a 50% marginal chance.
+            var pool=new List<RoomKind>{RoomKind.Forge,RoomKind.Draw,RoomKind.Shrine,
+                RoomKind.Trial,RoomKind.Fusion,RoomKind.Camp,RoomKind.Secret};
+            int take=rng.Next(3,5);
+            for(int i=0;i<take;i++){
+                int pick=rng.Next(pool.Count);
+                sites.Add(pool[pick]);pool.RemoveAt(pick);
+            }
+            // Keep 4–6 regular fights regardless of the number of special rooms.
+            int count=rng.Next(9,12)+take-(sites.Contains(RoomKind.Secret)?1:0);
             // Retry compact layouts that would place the boss by the entrance.
             for(int attempt=0;attempt<64;attempt++)
             {
@@ -65,7 +77,8 @@ namespace EmberMine
                 Array.Clear(Slots,0,Slots.Length);
                 EndRoom=null;
                 BuildGraph(count);
-                if(EndRoom.Distance>=3 && Rooms.Exists(r=>r.Links.Count>=3)) break;
+                if(EndRoom.Distance>=3 && Rooms.Exists(r=>r.Links.Count>=3) &&
+                   (stage==0?Rooms.Exists(b=>b!=EndRoom&&CanBreach(Start,b)):Rooms.Exists(a=>Rooms.Exists(b=>CanBreach(a,b))))) break;
             }
             Populate();
         }
@@ -118,6 +131,27 @@ namespace EmberMine
                 if(r!=Start && r.Links.Count==1 && (EndRoom==null || r.Distance>EndRoom.Distance)) EndRoom=r;
         }
 
+        public bool CanBreach(Room a,Room b)
+        {
+            return a!=null && b!=null && Math.Abs(a.Col-b.Col)+Math.Abs(a.Row-b.Row)==1 &&
+                   Slots[a.Col,a.Row]==a && Slots[b.Col,b.Row]==b && !a.Links.Contains(b);
+        }
+        public bool Breach(Room a,Room b)
+        {
+            if(!CanBreach(a,b))return false;
+            Link(a,b);
+            Dig(a,b);
+            return true;
+        }
+        void Dig(Room a,Room b)
+        {
+            int dx=Math.Sign(b.X-a.X),dy=Math.Sign(b.Y-a.Y);
+            int length=dx==0?PitchY:PitchX;
+            for(int k=0;k<=length;k++)
+            for(int j=-1;j<=1;j++)
+                Ground[a.X+dx*k+dy*j,a.Y+dy*k+dx*j]=true;
+        }
+
         void Populate()
         {
             EndRoom.Kind=HasBoss?RoomKind.Boss:RoomKind.Exit; EndRoom.Rx=12; EndRoom.Ry=7;
@@ -128,14 +162,31 @@ namespace EmberMine
             Treasure=treasure; treasure.Kind=RoomKind.Treasure; free.Remove(treasure);
             var shop=free[rng.Next(free.Count)];
             Encounter=shop; shop.Kind=RoomKind.Encounter; free.Remove(shop);
-            free[rng.Next(free.Count)].Kind=RoomKind.Elite;
+            sites.Add(RoomKind.Elite);
+            foreach(var kind in sites){
+                if(kind==RoomKind.Secret)continue;
+                int i=rng.Next(free.Count);free[i].Kind=kind;free.RemoveAt(i);
+            }
+            if(sites.Contains(RoomKind.Secret)){
+                // A sealed annex occupies a vacant cell. No normal edge leads into it.
+                var vacant=new List<(int x,int y)>();
+                for(int x=0;x<Side;x++)
+                for(int y=0;y<Side;y++)
+                    if(Slots[x,y]==null && Rooms.Exists(r=>r!=EndRoom && Math.Abs(r.Col-x)+Math.Abs(r.Row-y)==1))vacant.Add((x,y));
+                var spot=vacant[rng.Next(vacant.Count)];
+                Secret=Add(spot.x,spot.y,null);Secret.Kind=RoomKind.Secret;Secret.Distance=-1;
+            }
+            int rotation=rng.Next(4);
+            for(int i=0;i<free.Count;i++){
+                var r=free[i];r.shape=1+(i+rotation)%4;
+                if(r.shape==1){r.Rx=12;r.Ry=7;}
+                if(r.shape==2){r.Rx=12;r.Ry=4;}
+                if(r.shape==3){r.Rx=10;r.Ry=7;}
+            }
             foreach(var r in Rooms) Carve(r);
             foreach(var r in Rooms)
             foreach(var b in r.Links)
-            {
-                if(b.X>r.X) for(int x=r.X;x<=b.X;x++) for(int d=-1;d<=1;d++) Ground[x,r.Y+d]=true;
-                if(b.Y>r.Y) for(int y=r.Y;y<=b.Y;y++) for(int d=-1;d<=1;d++) Ground[r.X+d,y]=true;
-            }
+                if(b.X>r.X || b.Y>r.Y) Dig(r,b);
         }
         void Carve(Room r)
         {
@@ -145,6 +196,19 @@ namespace EmberMine
                 if(r.Rx-Math.Abs(x)+r.Ry-Math.Abs(y)>=bevel)
                     Ground[r.X+x,r.Y+y]=true;
             if(r.Kind!=RoomKind.Battle && r.Kind!=RoomKind.Elite) return;
+            if(r.shape==3){
+                // Keep the central three lanes open for doors on any side.
+                int sign=r.Col%2==0?1:-1;
+                for(int x=2;x<=r.Rx;x++)for(int y=2;y<=r.Ry;y++)
+                    Ground[r.X+sign*x,r.Y+y]=false;
+                return;
+            }
+            if(r.shape==4){
+                for(int y=-r.Ry+1;y<r.Ry;y++)
+                    if(Math.Abs(y)>1)foreach(int x in new[]{-3,3})Ground[r.X+x,r.Y+y]=false;
+                return;
+            }
+            if(r.shape==2)return;
             // Cover stays off the central routes. A clear outer lane surrounds each block.
             int mask=rng.Next(1,16);
             for(int i=0;i<4;i++)
@@ -159,5 +223,3 @@ namespace EmberMine
         }
     }
 }
-
-

@@ -14,8 +14,11 @@ namespace EmberMine
             public SpriteRenderer body;
             public Sprite[] frames;
             public int hp,max,phase;
-            public float speed,flash,cast;
-            public bool ranged,boss;
+            public float speed,flash,cast,slow;
+            public bool ranged,boss,elite;
+            public int type,sequence;
+            public float cooldown,rush,digging;
+            public Vector2 facing;
         }
         class Shot
         {
@@ -23,7 +26,10 @@ namespace EmberMine
             public Vector2 velocity;
             public bool enemy;
             public int damage,style;
-            public Mob pierced;
+            public HashSet<Mob> hits;
+            public int passes;
+            public bool bounce,seeking;
+            public Sprite[] anim;
             public float life;
         }
         class Effect
@@ -99,6 +105,8 @@ namespace EmberMine
             idle=Cycle("wizzard_m_idle"); run=Cycle("wizzard_m_run");
             for(int i=0;i<4;i++) tails[i]=art.Scarf(i);
             InitArsenal();
+            InitHall();
+            InitAudio();
             NewRun(seed==0?Random.Range(1,99999999):seed);
         }
 
@@ -115,16 +123,17 @@ namespace EmberMine
             skill=0;gates.Clear();cameraFocus=player;visited.Clear(); visited.Add(here); mobs.Clear(); effects.Clear(); shots.Clear();
             flowTarget=-1; elapsed=1000; swing=dash=ready=grace=shake=clock=0;
             aim=attackDir=Vector2.right;
-            Draw("Supplies",art.Icon("crate"),player+new Vector2(4,3),1);
-            Draw("Supplies",art.Icon("crate"),player+new Vector2(5,3),1);
-            Decorate();
+            wave=0;waveWait=portalAge=lungeTime=0;
+            SetupProps();
+            SetupSites();ResetLights();
             hero=Draw("Scout",idle[0],player,6,1.12f);
             scarf=Draw("Scarf",tails[0],player,5);
             Child(hero,shadow,Vector2.down*.51f,1.3f,Color.white,2);
             Child(hero,glow,Vector2.zero,6,new Color(.15f,.72f,1,.13f),1);
             StartWeapons();
+            ResetThreats();
             Follow();
-            Debug.Log($"[EmberMine] Ready / run {runSeed} / stage {Code(stage)} / {floor.Rooms.Count} rooms / 12 art packs");
+            Debug.Log($"[EmberMine] Ready / run {runSeed} / stage {Code(stage)} / {floor.Rooms.Count} rooms / 19 art packs");
         }
 
         void Decorate()
@@ -143,14 +152,14 @@ namespace EmberMine
                         new Color(1,.1f,.06f,.3f):new Color(.1f,.73f,1,.26f),1);
                 }
                 else if(rng.Next(2)==0)Draw("Skull",art.Icon("skull"),new Vector2(x,y),1);
-                else Draw("Cache debris",art.Icon("crate"),new Vector2(x,y),2);
+                else MakeCrate(room,new Vector2(x,y));
             }
         }
         void Follow()
         {
-            bool fighting=mobs.Count>0;
-            float zoom=fighting?Mathf.Max(here.Ry+1.5f,(here.Rx+2.1f)/cam.aspect):Mathf.Max(7.6f,11f/cam.aspect);
-            Vector2 target=fighting?new Vector2(here.X,here.Y):player;
+            bool fighting=Fighting;
+            float zoom=fighting?Mathf.Max(here.Ry*1.4f+.5f,(here.Rx+2.5f)/cam.aspect):Mathf.Max(7.6f,11f/cam.aspect);
+            Vector2 target=fighting?new Vector2(here.X,here.Y-.32f):player;
             float weight=clock==0?1f:1-Mathf.Exp(-Time.deltaTime*(fighting?6:10));
             cameraFocus=Vector2.Lerp(cameraFocus,target,weight);
             cam.orthographicSize=Mathf.Lerp(cam.orthographicSize,zoom,weight);
@@ -162,6 +171,7 @@ namespace EmberMine
 
         bool Clear(Vector2 p,float radius,bool locked)
         {
+            if(Blocked(p,radius))return false;
             if(locked && !Inside(p,radius)) return false;
             for(int i=-1;i<=1;i+=2)
             for(int j=-1;j<=1;j+=2)
@@ -183,43 +193,6 @@ namespace EmberMine
             return pos;
         }
 
-        void Enter(Room r)
-        {
-            here=r;
-            if(!visited.Add(r)) return;
-            var middle=new Vector2(r.X,r.Y);
-            if(r.Kind==RoomKind.Entrance || r==floor.Treasure) return;
-            if(r==floor.Encounter){RevealEvent();if(floor.IsShop)return;}
-            bool boss=r.Kind==RoomKind.Boss, elite=r.Kind==RoomKind.Elite || r.Kind==RoomKind.Exit;
-            bool ambush=r==floor.Encounter;
-            int n=boss?1:elite?5:ambush?5:3+(r.Col+r.Row)%2;
-            for(int i=0;i<n;i++)
-            {
-                Vector2 offset=i==0?Vector2.zero:i==1?Vector2.left*3:i==2?Vector2.right*3:i==3?Vector2.up*3:Vector2.down*3;
-                bool ranged=i==n-1 || (i==3 && (ambush || (Act==2 && elite)));
-                string name=boss?bossActors[Act]:ranged?"orc_shaman":elite?"masked_orc":(i==1||Act==1)?"skelet":Act==2?"imp":"goblin";
-                var cycle=Cycle(name+"_run");
-                var body=Draw(name,cycle[0],middle+offset,4,boss?2.15f+.18f*Act:elite?1.18f:1);
-                Child(body,shadow,Vector2.down*.52f,boss?2.6f:1.1f,Color.white,2);
-                int hp=boss?72+Act*48:(elite?9:5)+stage;
-                mobs.Add(new Mob{body=body,frames=cycle,hp=hp,max=hp,speed=boss?2.15f+Act*.25f:elite?2.5f:2f+Act*.17f,
-                    boss=boss,ranged=ranged,cast=1.35f});
-                Fx("Tiny/impact_ring_arcane",middle+offset,2.3f);
-            }
-            foreach(var link in r.Links)
-            {
-                var normal=new Vector2(System.Math.Sign(link.X-r.X),System.Math.Sign(link.Y-r.Y));
-                Vector2 tangent=new Vector2(normal.y,normal.x);
-                var origin=middle+normal*((normal.x==0?r.Ry:r.Rx)+1);
-                for(int i=-1;i<=1;i++)
-                {
-                    var gate=Draw("Sealed",art.Icon("wall_banner_red"),origin+tangent*i,3);
-                    gate.color=new Color(1,.64f,.72f);
-                    gates.Add(gate);
-                }
-            }
-            flowTarget=-1;
-        }
         bool Visible(Vector2 p)
         {
             int n=Mathf.CeilToInt(Vector2.Distance(player,p)*6);
@@ -269,26 +242,42 @@ namespace EmberMine
         }
         void Update()
         {
-            if(Input.GetKeyDown(KeyCode.R)) {NewRun(Random.Range(1,99999999));return;}
-            if(Input.GetKeyDown(KeyCode.T)) {NewRun(runSeed);return;}
+            if(Input.GetKeyDown(KeyCode.M))ToggleAudio();
+            if(hall||siteOpen||panel!=Panel.None||choosing||ShowingMap||Input.GetKey(KeyCode.H)||complete||health<=0)CancelBow();
+            if(hall){ReadHall();return;}
+            if(siteOpen){ReadSite();return;}
+            if(Input.GetKeyDown(KeyCode.Escape)&&panel==Panel.None){CancelBow();OpenHall();return;}
+            if(Input.GetKeyDown(KeyCode.R)) {Begin(Random.Range(1,99999999));return;}
+            if(Input.GetKeyDown(KeyCode.T)) {Begin(runSeed);return;}
             hintTime-=Time.deltaTime;
             if(!Input.GetMouseButton(0)) waitingClick=false;
+            if(Input.GetKey(KeyCode.H)&&health>0&&!complete)return;
             if(choosing) {ReadChoice();return;}
             if(panel!=Panel.None){ReadPanel();return;}
             if(ShowingMap && health>0 && !complete)return;
             float dt=Mathf.Min(.05f,Time.deltaTime);
+            if(!testing && freeze>0){freeze-=dt;return;}
+            TickFeedback(dt);
             skill-=dt;
             TickFx(dt);
             if(complete||health<=0){HideBeams();return;}
-            if(Input.GetKeyDown(KeyCode.E)){Interact();if(choosing||panel!=Panel.None)return;}
+            if(Input.GetKeyDown(KeyCode.E)){Interact();if(siteOpen||choosing||panel!=Panel.None){CancelBow();return;}}
+            TickRoom(dt);
             clock+=dt;elapsed+=dt;swing-=dt;grace-=dt;ready-=dt;dash-=dt;shake=Mathf.Max(0,shake-dt*1.65f);
             var move=new Vector2(Input.GetAxisRaw("Horizontal"),Input.GetAxisRaw("Vertical")).normalized;
             if(Input.GetKeyDown(KeyCode.Space) && ready<=0)
             {
+                Sound(0);shadowHits.Clear();
                 dashDir=move==Vector2.zero?aim:move; dash=.14f; ready=DashDelay; grace=Mathf.Max(grace,.2f);
                 Fx("Kitchen/dash_dust",player+Vector2.down*.48f,3.4f,Angle(dashDir));
             }
-            player=Move(player,(dash>0?dashDir*21f:move*6.6f)*dt,.32f,mobs.Count>0);
+            if(dash>0)lungeTime=0;
+            if(lungeTime>0)StepLunge(dt);
+            else player=Move(player,(dash>0?dashDir*21f:move*6.6f*(Has(28)?1.15f:1)*(role==2?1.1f:1)*(chill>0?.65f:1))*dt,.32f,Fighting);
+            if(dash>0 && Has(19))for(int j=mobs.Count-1;j>=0;j--){
+                var m=mobs[j];
+                if(((Vector2)m.body.transform.position-player).sqrMagnitude<4&&shadowHits.Add(m))Hurt(j,7+Act,"Magic/spark",.35f);
+            }
             Follow();
             int x=Mathf.RoundToInt(player.x),y=Mathf.RoundToInt(player.y);
             var room=floor.Slots[x/FloorPlan.PitchX,y/FloorPlan.PitchY];
@@ -300,12 +289,12 @@ namespace EmberMine
             scarf.flipX=aim.x<0;
             scarf.transform.position=player+new Vector2(aim.x<0?.85f:-.85f,.14f);
             hero.flipX=aim.x<0; hero.transform.position=player;
-            hero.sprite=move==Vector2.zero?idle[(int)(clock*6)%4]:run[(int)(clock*12)%4];
+            hero.sprite=move==Vector2.zero&&lungeTime<=0?idle[(int)(clock*6)%4]:run[(int)(clock*12)%4];
             hero.color=grace>0 && (int)(grace*15)%2==1?new Color(1,.65f,.65f,.5f):Color.white;
             int choice=NumberKey();
             if(choice>=0 && choice!=slot) Equip(choice);
             if(Input.GetKeyDown(KeyCode.Q) && skill<=0) Storm();
-            UseWeapon(!waitingClick && Input.GetMouseButton(0),Input.GetMouseButtonDown(0),dt);
+            UseWeapon(!waitingClick && Input.GetMouseButton(0),!waitingClick&&Input.GetMouseButtonDown(0),dt);
             if(mobs.Count>0) Flow(x,y);
             TickEnemies(dt);
             TickShots(dt);
@@ -314,6 +303,6 @@ namespace EmberMine
         {
             if(world && world.sprite) { Destroy(world.sprite.texture); Destroy(world.sprite); }
         }
-        void OnDestroy() { ReleaseMap(); art.Dispose(); if(hudFont)Destroy(hudFont); }
+        void OnDestroy() { ReleaseMap();FreeAudio(); art.Dispose(); if(hudFont)Destroy(hudFont); }
     }
 }

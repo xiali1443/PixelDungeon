@@ -67,6 +67,12 @@ namespace EmberMine
                     clip[i]=Slice(t,new Rect(i%cols*w,t.height-(i/cols+1)*h,w,h),h,.5f,w==100?.25f:.12f);
                 clips[path]=clip;return clip;
             }
+            if(path.StartsWith("Mira/") && path.EndsWith("_mid")){
+                int width=t.height*2;
+                clip=new Sprite[t.width/width];
+                for(int i=0;i<clip.Length;i++)clip[i]=Slice(t,new Rect(i*width,0,width,t.height),t.height);
+                clips[path]=clip;return clip;
+            }
             bool vertical=t.height>t.width;
             int size=Math.Min(t.width,t.height);
             clip=new Sprite[Math.Max(t.width,t.height)/size];
@@ -76,11 +82,11 @@ namespace EmberMine
                 clip[i]=Slice(t,new Rect(vertical?0:i*size,vertical?t.height-(i+1)*size:0,size,size),size,px,py);
             clips[path]=clip; return clip;
         }
-        static Texture2D Make(int w,int h,Color32[] p)
+        static Texture2D Make(int w,int h,Color32[] p,bool readable=false)
         {
             var t=new Texture2D(w,h,TextureFormat.RGBA32,false);
             t.wrapMode=TextureWrapMode.Clamp; t.filterMode=FilterMode.Point;
-            t.SetPixels32(p); t.Apply(false,true);
+            t.SetPixels32(p); t.Apply(false,!readable);
             return t;
         }
         public Sprite BeamPixel()
@@ -195,7 +201,31 @@ namespace EmberMine
                 int k=a*a/145000;
                 pixels[idx]=new Color32(Limit(c.r+(l.cold?0:k)),Limit(c.g+k/2),Limit(c.b+(l.cold?k:0)),255);
             }
-            return Sprite.Create(Make(w,h,pixels),new Rect(0,0,w,h),new Vector2(.5f,.5f),P,0,SpriteMeshType.FullRect);
+            return Sprite.Create(Make(w,h,pixels,true),new Rect(0,0,w,h),new Vector2(.5f,.5f),P,0,SpriteMeshType.FullRect);
+        }
+        // Only repaint the new three-tile corridor and trim. Existing rooms retain their lights and floor pattern.
+        public void PaintPassage(Texture2D tex,FloorPlan f,FloorPlan.Room a,FloorPlan.Room b)
+        {
+            int dx=Math.Sign(b.X-a.X),dy=Math.Sign(b.Y-a.Y);
+            int first=1+(dx==0?a.Ry:a.Rx);
+            int last=(dx==0?FloorPlan.PitchY-b.Ry:FloorPlan.PitchX-b.Rx)-1;
+            var pixels=new Color32[256];
+            for(int i=first;i<=last;i++)
+            for(int d=-2;d<=2;d++){
+                int x=a.X+i*dx+d*dy,y=a.Y+i*dy+d*dx;
+                bool floor=f.Open(x,y);
+                var tile=Tile(floor?"floor_1":dx!=0?"wall_mid":d*dy<0?"wall_left":"wall_right");
+                for(int k=0;k<256;k++){
+                    var c=tile[k]; int v=(c.r+c.g+c.b)/3;
+                    if(floor)c=new Color32(Limit(v*66/100),Limit(v*74/100),Limit(v+7),255);
+                    else c=new Color32(Limit(c.r*83/100),Limit(c.g*91/100),Limit(c.b+19),255);
+                    if(f.Chapter==1)c=new Color32(Limit(c.r*3/4),Limit(c.g+15),Limit(c.b+14),255);
+                    if(f.Chapter==2)c=new Color32(Limit(c.r+27),Limit(c.g*4/5),Limit(c.b*4/5),255);
+                    pixels[k]=c;
+                }
+                tex.SetPixels32(x*16,y*16,16,16,pixels);
+            }
+            tex.Apply(false,false);
         }
         static byte Limit(int x)=>(byte)(x<0?0:x>255?255:x);
         public void Dispose()

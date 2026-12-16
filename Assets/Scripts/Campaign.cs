@@ -26,15 +26,18 @@ namespace EmberMine
         void Say(string text){hint=text;hintTime=2.25f;}
         void NewRun(int value)
         {
-            runSeed=value;stage=0;health=6;coins=slot=0;complete=false;
+            runSeed=value;stage=0;health=6;armor=MaxArmor;restoreIn=0;coins=slot=0;complete=false;
             inventory[0]=Item.Sword;inventory[1]=inventory[2]=Item.None;
             ResetPerks(value);
+            offerings=hearts=kills=0;armor=MaxArmor;System.Array.Clear(upgrade,0,3);
+            string actor=role==1?"knight_m":role==2?"elf_f":"wizzard_m";
+            idle=Cycle(actor+"_idle");run=Cycle(actor+"_run");
             LoadStage();
         }
         void PlanLoot()
         {
             var pool=new List<Item>();
-            for(int i=2;i<= (int)Item.Dusk;i++)
+            for(int i=2;i<= (int)Item.Veil;i++)
                 if(System.Array.IndexOf(inventory,(Item)i)<0) pool.Add((Item)i);
             var rng=new System.Random(floor.Seed^79613);
             foreach(var options in new[]{chestItems,stock,spoils})
@@ -44,7 +47,14 @@ namespace EmberMine
                     var valid=pool.FindAll(w=>(i==0 || book[w].kind!=book[options[0]].kind) &&
                         (i!=0 || book[w].kind!=Kind.Support));
                     if(valid.Count==0) valid=pool;
-                    Item item=valid[rng.Next(valid.Count)];
+                    int Weight(Item w){
+                        int rarity=book[w].grade;
+                        return rarity==4?2+Act*5:rarity==3?6+Act*4:rarity==2?12:15-Act*5;
+                    }
+                    int total=0;
+                    foreach(var w in valid)total+=Weight(w);
+                    int roll=rng.Next(total);Item item=valid[0];
+                    foreach(var w in valid)if((roll-=Weight(w))<0){item=w;break;}
                     options[i]=item;pool.Remove(item);
                 }
             }
@@ -77,7 +87,14 @@ namespace EmberMine
         }
         void ClearRoom()
         {
-            health=Mathf.Min(6,health+perks[5]);
+            health=Mathf.Min(MaxLife,health+perks[5]);
+            if(Has(38))shields=Mathf.Max(1,shields);
+            if(Has(36)&&(here==floor.Encounter||here.Kind==RoomKind.Trial||here.Kind==RoomKind.Elite))coins+=10;
+            if(here.Kind==RoomKind.Boss)Note(2);
+            if(here.Kind==RoomKind.Trial){
+                if(trialTime>0){Note(5);Say("挑战完成  ·  中央领取武器");}
+                else{coins+=6;used.Add(here);Say("超时  ·  获得 6 金币，房门已开");}
+            }
             if(here==floor.Encounter && !floor.IsShop)
             {
                 eventProp.gameObject.SetActive(true);
@@ -86,16 +103,18 @@ namespace EmberMine
             }
             if(here!=floor.EndRoom) return;
             unlocked=true;
-            if(stage==8) {complete=true;HideBeams();return;}
-            Fx("Manu/5",Center(here),4.6f);
-            exit=Draw("Gate",art.Icon("floor_stairs"),Center(here),2,2.1f);
+            if(stage==8) {complete=true;Note(6);EndEntry();HideBeams();return;}
+            portalAge=0;
+            exit=Draw("Gate",art.Strip("Mira/arcane_portal_open")[0],Center(here),2,3.3f);
             Child(exit,glow,Vector2.zero,2.2f,new Color(.12f,.92f,1,.58f),1);
             Fx("Kitchen/arcane_burst",Center(here),4);
             Say("出口已开启  ·  可继续探索或返回出口");
         }
         string Prompt()
         {
-            if(mobs.Count!=0) return "";
+            if(Fighting)return "";
+            string crack=CrackHint();if(crack.Length>0)return crack;
+            if((int)here.Kind>=7&&!used.Contains(here))return (Near?"E   ":"靠近中央  ·  ")+SiteTitle;
             if(here==floor.EndRoom && unlocked) return Near?"E   结束 "+Code(stage)+"  ·  选择强化后前往 "+Code(stage+1):"靠近中央出口结束本关";
             if(here==floor.Treasure && !looted) return Near?"E   开启宝箱  ·  两件武器任选一件":"靠近中央宝箱";
             if(here==floor.Encounter && (floor.IsShop||!claimed))
@@ -104,7 +123,8 @@ namespace EmberMine
         }
         void Interact()
         {
-            if(!Near||mobs.Count!=0||health<=0||complete||choosing||panel!=Panel.None)return;
+            if(!Near||Fighting||health<=0||complete||choosing||panel!=Panel.None)return;
+            if((int)here.Kind>=7&&!used.Contains(here)){siteOpen=true;hintTime=0;HideBeams();return;}
             if(here==floor.EndRoom && unlocked){OfferPerks();HideBeams();return;}
             if(here==floor.Treasure && !looted) panel=Panel.Chest;
             if(here==floor.Encounter && (floor.IsShop||!claimed)) panel=floor.IsShop?Panel.Shop:Panel.Spoils;
@@ -114,15 +134,15 @@ namespace EmberMine
         {
             panel=Panel.None;pending=-1;waitingClick=true;hintTime=0;
         }
-        int Price(int i)=>panel!=Panel.Shop?0:i==2?6:12+Act*3+4*i;
+        int Price(int i)=>panel!=Panel.Shop?0:Mathf.CeilToInt((i==2?6:8+Act*2+4*book[stock[i]].grade)*(Has(25)?.7f:1));
         void SelectItem(int i)
         {
             if(panel==Panel.None || pending>=0) return;
             if(i==2 && panel==Panel.Shop)
             {
-                if(boughtHeal||health>=6){Say(boughtHeal?"药水已售罄":"生命已满");return;}
+                if(boughtHeal||health>=MaxLife){Say(boughtHeal?"药水已售罄":"生命已满");return;}
                 if(coins<Price(2)){Say("金币不足");return;}
-                boughtHeal=true;coins-=Price(2);health=Mathf.Min(6,health+3);
+                boughtHeal=true;coins-=Price(2);health=Mathf.Min(MaxLife,health+3);
                 Fx("Pixogen/HolyCross",player,3); Say("已恢复生命");return;
             }
             if(i<0||i>=2||Displayed[i]==Item.None)return;
@@ -148,7 +168,7 @@ namespace EmberMine
                 if(panel==Panel.Chest)looted=true;else claimed=true;
                 Fx("Pixogen/FireWork_002",Center(here)+Vector2.up,4);
             }
-            inventory[target]=w;Equip(target);ClosePanel();
+            inventory[target]=w;upgrade[target]=0;Discover(w);Sound(3);Equip(target);ClosePanel();
             Say(book[w].name+"   ·   "+book[w].description);
             Fx("Tiny/sparkle_ember",player,2.8f);
         }
