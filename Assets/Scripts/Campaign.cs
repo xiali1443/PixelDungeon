@@ -26,7 +26,7 @@ namespace EmberMine
         void Say(string text){hint=text;hintTime=2.25f;}
         void NewRun(int value)
         {
-            runSeed=value;stage=0;health=6;armor=MaxArmor;restoreIn=0;coins=slot=0;complete=false;
+            BeginLog();runSeed=value;stage=0;health=6;armor=MaxArmor;restoreIn=0;coins=slot=0;complete=false;
             inventory[0]=Item.Sword;inventory[1]=inventory[2]=Item.None;
             ResetPerks(value);
             offerings=hearts=kills=0;armor=MaxArmor;System.Array.Clear(upgrade,0,3);
@@ -87,6 +87,14 @@ namespace EmberMine
         }
         void ClearRoom()
         {
+            roomsWon++;
+            if(roomHits==runHits){
+                untouched++;
+                if(here.Kind==RoomKind.Battle||here.Kind==RoomKind.Elite){
+                    Say("无伤清场  ·  本局第 "+untouched+" 间");
+                    hintTime=1.35f;
+                }
+            }
             health=Mathf.Min(MaxLife,health+perks[5]);
             if(Has(38))shields=Mathf.Max(1,shields);
             if(Has(36)&&(here==floor.Encounter||here.Kind==RoomKind.Trial||here.Kind==RoomKind.Elite))coins+=10;
@@ -103,7 +111,7 @@ namespace EmberMine
             }
             if(here!=floor.EndRoom) return;
             unlocked=true;
-            if(stage==8) {complete=true;Note(6);EndEntry();HideBeams();return;}
+            if(stage==8) {complete=true;Note(6);FinishLog();EndEntry();HideBeams();return;}
             portalAge=0;
             exit=Draw("Gate",art.Strip("Mira/arcane_portal_open")[0],Center(here),2,3.3f);
             Child(exit,glow,Vector2.zero,2.2f,new Color(.12f,.92f,1,.58f),1);

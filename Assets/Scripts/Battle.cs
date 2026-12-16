@@ -74,6 +74,7 @@ namespace EmberMine
                 s.body.transform.GetChild(0).gameObject.SetActive(false);
                 Fx("Magic/spark",p,1.24f);
             }else{
+                if(Training)deflections++;
                 s.enemy=false;
                 s.velocity=(s.velocity.sqrMagnitude>.0001f?-s.velocity.normalized:parryDirection)*13f;
                 s.damage=(5+level+perks[1]*2)*(Has(14)?2:1);s.seeking=Has(9);s.bounce=Has(10);s.passes=perks[11];Sound(3,.35f);s.life=1.6f;s.style=5;
@@ -104,7 +105,7 @@ namespace EmberMine
             foreach(var s in shots)
                 if(s.enemy && Vector2.Distance(player,s.body.transform.position)<(Has(26)?8:5)) s.life=0;
         }
-        void Hurt(int index,int damage,string effect,float push)
+        void Hurt(int index,int damage,string effect,float push,bool selfDestruct=false)
         {
             var m=mobs[index];
             Vector2 p=m.body.transform.position;
@@ -115,7 +116,11 @@ namespace EmberMine
             if(Has(39)&&m.hp*10<m.max*3)damage=Mathf.CeilToInt(1.5f*damage);
             if(crit)damage*=2;
             if(m.type==1&&Vector2.Dot((player-p).normalized,m.facing)>.4f)damage=Mathf.Max(1,damage/3);
-            FloatText(p,damage,crit);
+            if(Training){
+                RecordHit(damage);FloatText(p,damage,crit);m.flash=.09f;Fx(effect,p,2.1f);return;
+            }
+            if(!selfDestruct&&health>0&&!complete)runDamage+=Mathf.Min(damage,m.hp);
+            FloatText(p,selfDestruct?m.hp:damage,crit);
             m.hp-=damage; m.flash=.1f; shake=Mathf.Max(shake,push*.16f);
             Fx(effect,p,2.1f);
             if(m.hp<=0)
@@ -142,6 +147,8 @@ namespace EmberMine
         void DamagePlayer()
         {
             if(grace>0||health<=0||complete) return;
+            if(Training){Fx("Pixogen/VoidShield",player,1.8f);grace=.28f;return;}
+            if(shields==0)runHits++;
             if(shields>0)shields--;
             else{
                 restoreIn=Has(22)?2.5f:4;
@@ -152,7 +159,7 @@ namespace EmberMine
                 }else health--;
             }
             Sound(4,.6f);
-            if(health<=0)EndEntry();
+            if(health<=0){FinishLog();EndEntry();}
             grace=.8f;shake=.17f;
             Fx("Pixogen/VoidShield",player,2.6f);
         }

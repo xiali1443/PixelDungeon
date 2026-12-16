@@ -140,7 +140,7 @@ namespace EmberMine
                 case 2:
                     if(delta.magnitude<2.2f){
                         if(m.sequence++==0){Warn(Danger.Burst,p,.72f,m.elite?3:2.3f);m.cooldown=.73f;m.speed=0;}
-                        else{Hurt(index,1000,"Tiny/explosion_arcane",0);return true;}
+                        else{Hurt(index,1000,"Tiny/explosion_arcane",0,true);return true;}
                     }else m.cooldown=.1f;
                     break;
                 case 3:

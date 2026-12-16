@@ -120,10 +120,33 @@ namespace EmberMine
                 bool start=r==floor.Start;
                 SpriteIcon(RoomIcon(r),x,y-(start?(all?6:2):0),start?(all?44:16):(all?36:14));
                 GUI.color=Color.white;
+                if(all&&CanTravel(r)){
+                    var tile=new Rect(x-half,y-half,side,side);
+                    bool hover=tile.Contains(Event.current.mousePosition);
+                    Box(new Rect(x-6,y+half-4,12,3),hover?gold:aqua);
+                    if(hover){
+                        Box(new Rect(x-half,y-half,side,2),gold);Box(new Rect(x-half,y+half-2,side,2),gold);
+                        Box(new Rect(x-half,y-half,2,side),gold);Box(new Rect(x+half-2,y-half,2,side),gold);
+                    }
+                    if(GUI.Button(tile,GUIContent.none,GUIStyle.none)){Travel(r);return;}
+                }
                 if(all&&current){
                     float bob=Mathf.Round(2*Mathf.Sin(Time.unscaledTime*5));
                     for(int i=0;i<4;i++)Box(new Rect(x-8+i*2,y-39+i*2+bob,16-i*4,2),aqua);
                 }
+            }
+        }
+        void DrawCharge(float width,float offset){
+            if(Hand.draw>0){
+                if(drawing){
+                    var screen=cam.WorldToViewportPoint(player);
+                    float x=Mathf.Clamp(screen.x*width,70,width-70),y=Mathf.Clamp((1-screen.y)*540-76,36,428);
+                    Color c=bowCharge>=1?gold:aqua;
+                    Box(new Rect(x-52,y-20,104,30),ink);
+                    Box(new Rect(x-48,y+1,96,5),edge);
+                    Box(new Rect(x-48,y+1,96*bowCharge,5),c);
+                    Label(x-55,y-21,110,22,bowCharge>=1?"满弦  ·  松开发射":"蓄力  "+Mathf.FloorToInt(100*bowCharge)+"%",c,12);
+                }else Label(0,403+offset,width,22,"按住左键蓄力，松开发射",aqua,12);
             }
         }
         void DrawStats(float width)
@@ -163,17 +186,7 @@ namespace EmberMine
                 Frame(new Rect(width/2+87,460+offset,31,31),aqua);
                 SpriteIcon(mirrorIcon,width/2+102,475+offset,24);
             }
-            if(Hand.draw>0){
-                if(drawing){
-                    var screen=cam.WorldToViewportPoint(player);
-                    float x=Mathf.Clamp(screen.x*width,70,width-70),y=Mathf.Clamp((1-screen.y)*540-76,36,428);
-                    Color c=bowCharge>=1?gold:aqua;
-                    Box(new Rect(x-52,y-20,104,30),ink);
-                    Box(new Rect(x-48,y+1,96,5),edge);
-                    Box(new Rect(x-48,y+1,96*bowCharge,5),c);
-                    Label(x-55,y-21,110,22,bowCharge>=1?"满弦  ·  松开发射":"蓄力  "+Mathf.FloorToInt(100*bowCharge)+"%",c,12);
-                }else Label(0,403+offset,width,22,"按住左键蓄力，松开发射",aqua,12);
-            }
+            DrawCharge(width,offset);
             string weaponLabel=SlotName(slot)+"   ·   "+Grades[Hand.grade]+" "+classNames[(int)Hand.kind];
             if(Hand.kind==Kind.Support&&supportDelay>0)weaponLabel+="   "+Mathf.CeilToInt(supportDelay)+"s";
             Box(new Rect(width/2-120,424+offset,240,24),ink);
@@ -201,7 +214,7 @@ namespace EmberMine
             if(siteOpen||panel!=Panel.None||choosing||complete||health<=0)return;
             string prompt=hintTime>0?hint:Prompt();
             if(prompt.Length==0 && here==floor.Start && visited.Count==1 && hintTime<=0 && !Input.GetKey(KeyCode.Tab))
-                prompt=floor.HasBoss?"按住 Tab 找到红色首领房  ·  击败 "+bosses[Act]:"Tab 查看地图  ·  击碎木箱得金币，攻击橙色裂墙开路";
+                prompt=floor.HasBoss?"按住 Tab 找到红色首领房  ·  击败 "+bosses[Act]:"Tab 点击已探索房间传送   ·   击碎木箱得金币，攻击橙色裂墙开路";
             if(prompt.Length>0){
                 float y=Fighting?56:Hand.draw>0?363:381;
                 Box(new Rect(width/2-220,y,440,33),ink);
@@ -209,13 +222,15 @@ namespace EmberMine
             }
             if(!Fighting&&(clock<9||Input.GetKey(KeyCode.H))){
                 Box(new Rect(0,505,width,35),ink);
-                Label(0,505,width,35,"WASD 移动     左键 使用     1–3 切换     空格 冲刺     Q 雷潮     E 互动     Tab 地图     H 装备与能力     Esc 大厅",muted);
+                Label(0,505,width,35,"WASD 移动     左键 使用     1–3 切换     空格 冲刺     Q 雷潮     E 互动     Tab 地图传送     H 装备与能力     Esc 大厅",muted);
             }
         }
         void InventoryUI(float width){
             Shade(width);
             {
-                Label(0,121,width,32,"种子 "+runSeed+"   ·   "+(perks[Mirror]>0?"镜返  ·  近战反弹敌弹":"近战可斩落敌弹"),aqua,14);
+                Frame(new Rect(width/2-235,41,470,76),edge);
+                DrawRunStats(width/2-228,43);
+                Label(0,121,width,32,TimeLabel((int)runTime)+"   ·   种子 "+runSeed+"   ·   "+(perks[Mirror]>0?"镜返  ·  近战反弹敌弹":"近战可斩落敌弹"),aqua,14);
                 Frame(new Rect(width/2-235,161,470,177),edge);
                 for(int i=0;i<3;i++){
                     var w=inventory[i]==Item.None?null:book[inventory[i]];
@@ -264,26 +279,23 @@ namespace EmberMine
 #else
         const bool previewMap=false;
 #endif
-        bool ShowingMap=>!siteOpen&&!hall&&(Input.GetKey(KeyCode.Tab)||previewMap);
+        bool ShowingMap=>!Training&&!siteOpen&&!hall&&!Input.GetKey(KeyCode.H)&&(Input.GetKey(KeyCode.Tab)||previewMap);
         void OnGUI()
         {
-            if(floor==null||Screen.height<1||!blade)return;
+            if(trainer||floor==null||Screen.height<1||!blade)return;
             var old=GUI.matrix;var saved=GUI.skin.label.font;
             GUI.skin.label.font=hudFont;
             if(textStyle==null) textStyle=new GUIStyle(GUI.skin.label){wordWrap=true,richText=false};
             float s=Mathf.Min(Screen.height/540f,Screen.width/720f),width=Screen.width/s;
             GUI.matrix=Matrix4x4.TRS(new Vector3(0,(Screen.height-540*s)/2,0),Quaternion.identity,new Vector3(s,s,1));
+            if(Training){DrawPractice(width);GUI.skin.label.font=saved;GUI.matrix=old;return;}
             if(hall){DrawHall(width);GUI.skin.label.font=saved;GUI.matrix=old;return;}
+            if(confirmRestart!=0){ConfirmRestartUI(width);GUI.skin.label.font=saved;GUI.matrix=old;return;}
             bool fullMap=ShowingMap&&panel==Panel.None&&!choosing&&health>0&&!complete;
             if(!fullMap){if(!choosing&&!siteOpen&&panel==Panel.None&&health>0&&!complete)DrawFloats(width);DrawStats(width);}
             DrawMap(width,fullMap);
             if(Input.GetKey(KeyCode.H)&&!siteOpen&&health>0&&!complete)InventoryUI(width);
-            else if(health<=0||complete){
-                Box(new Rect(0,0,width,540),new Color(.025f,.03f,.08f,.8f));
-                Label(0,185,width,54,complete?"九关通关   ·   深渊已平息":"冒险结束   ·   "+Code(stage),gold,26);
-                Label(0,247,width,36,"持有 "+coins+" 金币   /   本局种子 "+runSeed,Color.white,15);
-                Label(0,306,width,40,"R   新的一局        T   相同种子重试        Esc   返回大厅",aqua,14);
-            }
+            else if(health<=0||complete)DrawRunResult(width);
             else if(siteOpen)SiteUI(width);
             else if(choosing)DrawChoice(width);
             else if(panel!=Panel.None)DrawPanel(width);

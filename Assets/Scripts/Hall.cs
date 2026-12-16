@@ -19,6 +19,7 @@ namespace EmberMine
         void InitHall(){
             hall=!testing;paused=false;
             if(!testing){
+                ReadJournal(PlayerPrefs.GetString(HistoryKey,""));
                 notes=PlayerPrefs.GetInt(MedalKey,0);
                 foreach(var str in PlayerPrefs.GetString(KnownKey,"").Split(','))
                     if(int.TryParse(str,out var n)&&book.ContainsKey((Item)n))seenItems.Add((Item)n);
@@ -36,9 +37,11 @@ namespace EmberMine
             PlayerPrefs.SetString(KnownKey,string.Join(",",System.Linq.Enumerable.Select(seenItems,a=>(int)a)));PlayerPrefs.Save();
         }
         void SaveEntry(){
+            if(Training)return;
             var list=new List<int>{runSeed,stage,role,health,armor,coins,slot,hearts,kills};
             foreach(var w in inventory)list.Add((int)w);
             list.AddRange(upgrade);list.AddRange(perks);list.Add(offerings);
+            list.AddRange(new[]{runDamage,runHits,(int)runTime,roomsWon,untouched});
             record=string.Join(",",list);
             if(!testing){PlayerPrefs.SetString(SaveKey,record);PlayerPrefs.Save();}
         }
@@ -50,7 +53,7 @@ namespace EmberMine
             if(string.IsNullOrEmpty(record))return false;
             var data=record.Split(',');
             int legacyLength=15+perks.Length;
-            if(data.Length!=legacyLength&&data.Length!=legacyLength+1)return false;
+            if(data.Length!=legacyLength&&data.Length!=legacyLength+1&&data.Length!=legacyLength+6)return false;
             int[] v=new int[data.Length];
             for(int i=0;i<v.Length;i++)if(!int.TryParse(data[i],out v[i])||(i>0&&v[i]<0))return false;
             int trades=v.Length==legacyLength?0:v[legacyLength];
@@ -58,6 +61,11 @@ namespace EmberMine
             for(int i=0;i<3;i++)if(v[i+9]>book.Count||v[i+12]>2)return false;
             for(int i=0;i<perks.Length;i++)if(v[15+i]>(i<4?3:1))return false;
             if(v[3]>6+v[7]+v[15+23]-trades || v[4]>3+v[15+21]+(v[2]==1?1:0)+trades)return false;
+            BeginLog();
+            if(data.Length==legacyLength+6){
+                runDamage=v[legacyLength+1];runHits=v[legacyLength+2];runTime=v[legacyLength+3];
+                roomsWon=v[legacyLength+4];untouched=v[legacyLength+5];
+            }
             offerings=trades;role=selected=v[2];runSeed=v[0];stage=v[1];health=v[3];armor=v[4];coins=v[5];slot=v[6];hearts=v[7];kills=v[8];
             idle=Cycle(actors[role]+"_idle");run=Cycle(actors[role]+"_run");
             for(int i=0;i<3;i++){inventory[i]=(Item)v[9+i];upgrade[i]=v[12+i];}
@@ -77,6 +85,11 @@ namespace EmberMine
             tab=1;
         }
         void ReadHall(){
+            if(ignoreHallFrame==Time.frameCount)return;
+            if(tab==2){
+                if(Input.GetKeyDown(KeyCode.LeftArrow))page=(page+4)%5;
+                if(Input.GetKeyDown(KeyCode.RightArrow))page=(page+1)%5;
+            }
             if(Input.GetKeyDown(KeyCode.Escape)){
                 if(tab!=0)tab=0;else if(paused)Resume();return;
             }
@@ -115,13 +128,14 @@ namespace EmberMine
                 bool can=paused||!string.IsNullOrEmpty(record);
                 if(ActionButton(cx-166,305,332,46,paused?"继续探索":can?"继续上次冒险   /   小关入口":"选择角色    ·    开始冒险",gold))Resume();
                 if(can&&ActionButton(cx-166,360,332,38,"开启新冒险",aqua))tab=1;
-                if(ActionButton(cx-166,can?407:367,161,38,"武器图鉴   "+seenItems.Count+" / 40",muted)){tab=2;page=0;}
-                if(ActionButton(cx+5,can?407:367,161,38,"成就与解锁",muted))tab=3;
+                if(ActionButton(cx-166,can?407:361,152,39,"图鉴与试炼   "+seenItems.Count+"/40",aqua)){tab=2;page=0;}
+                if(ActionButton(cx-8,can?407:361,84,39,"成就",muted))tab=3;
+                if(ActionButton(cx+82,can?407:361,84,39,"战绩",muted))tab=4;
                 if(!Application.isEditor&&ActionButton(cx-63,502,126,28,"退出游戏",muted))Application.Quit();
                 Label(0,465,width,32,"Enter  确认       Esc  暂停或返回       M  声音"+(mutedAudio?"关":"开"),muted,12);
                 return;
             }
-            Label(x,62,622,45,tab==1?"选择探险者":tab==2?"兵 装 图 鉴":"远 征 成 就",gold,23);
+            Label(x,62,622,45,tab==1?"选择探险者":tab==2?"武器图鉴    /    点击试用":tab==4?"最 近 战 绩":"远 征 成 就",gold,23);
             if(tab==1){
                 for(int i=0;i<3;i++){
                     float a=x+i*210;
@@ -139,16 +153,21 @@ namespace EmberMine
                     Item w=(Item)(page*8+i+1);
                     var entry=book[w];bool found=seenItems.Contains(w);
                     float a=x+i%2*314,b=115+i/2*80;
-                    Frame(new Rect(a,b,308,73),found?Rarity[entry.grade]:edge);
+                    var tile=new Rect(a,b,308,73);
+                    bool hover=tile.Contains(Event.current.mousePosition);
+                    Frame(tile,hover?gold:found?Rarity[entry.grade]:edge,hover?2:1);
                     SpriteIcon(entry.icon,a+34,b+36,41);
                     Label(a+64,b+4,239,23,(found?"已收集   ":"未收集   ")+entry.name,Rarity[entry.grade],14,true);
                     Label(a+64,b+25,239,19,Rating(entry),muted,11,true);
                     Label(a+64,b+42,238,30,entry.description,Color.white,11,true);
+                    if(hover)Label(a+242,b+4,62,23,"试用",gold,12);
+                    if(GUI.Button(tile,GUIContent.none,GUIStyle.none)){Train(w);return;}
                 }
                 if(ActionButton(x,451,110,36,"上一页",aqua))page=(page+4)%5;
                 if(ActionButton(x+512,451,110,36,"下一页",aqua))page=(page+1)%5;
-                Label(0,488,width,24,(page+1)+"  /  5",muted);
-            }else{
+                Label(0,488,width,24,(page+1)+"  /  5      ·      练习可用全部武器，不解锁图鉴",muted);
+            }else if(tab==4)DrawHistory(x);
+            else{
                 for(int i=1;i<medals.Length;i++){
                     float y=63+i*55;
                     Frame(new Rect(x+44,y,534,44),Earned(i)?gold:edge);

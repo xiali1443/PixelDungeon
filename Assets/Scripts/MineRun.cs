@@ -96,7 +96,7 @@ namespace EmberMine
         void Start()
         {
             hudFont=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei","SimHei","Noto Sans CJK SC","Arial"},15);
-            cam=Camera.main;
+            cam=Training?owner.cam:Camera.main;
             if(!cam) cam=new GameObject("Mine Camera").AddComponent<Camera>();
             cam.orthographic=true;
             cam.clearFlags=CameraClearFlags.SolidColor;
@@ -105,6 +105,7 @@ namespace EmberMine
             idle=Cycle("wizzard_m_idle"); run=Cycle("wizzard_m_run");
             for(int i=0;i<4;i++) tails[i]=art.Scarf(i);
             InitArsenal();
+            if(Training){InitTraining();return;}
             InitHall();
             InitAudio();
             NewRun(seed==0?Random.Range(1,99999999):seed);
@@ -242,16 +243,17 @@ namespace EmberMine
         }
         void Update()
         {
-            if(Input.GetKeyDown(KeyCode.M))ToggleAudio();
-            if(hall||siteOpen||panel!=Panel.None||choosing||ShowingMap||Input.GetKey(KeyCode.H)||complete||health<=0)CancelBow();
+            if(trainer)return;
+            if(Input.GetKeyDown(KeyCode.M)){if(Training)owner.ToggleAudio();else ToggleAudio();}
+            if(Training&&PracticeKeys())return;
+            if(hall||siteOpen||panel!=Panel.None||choosing||ShowingMap||!Training&&Input.GetKey(KeyCode.H)||complete||health<=0)CancelBow();
             if(hall){ReadHall();return;}
             if(siteOpen){ReadSite();return;}
+            if(!Training && HandleRestart())return;
             if(Input.GetKeyDown(KeyCode.Escape)&&panel==Panel.None){CancelBow();OpenHall();return;}
-            if(Input.GetKeyDown(KeyCode.R)) {Begin(Random.Range(1,99999999));return;}
-            if(Input.GetKeyDown(KeyCode.T)) {Begin(runSeed);return;}
             hintTime-=Time.deltaTime;
             if(!Input.GetMouseButton(0)) waitingClick=false;
-            if(Input.GetKey(KeyCode.H)&&health>0&&!complete)return;
+            if(!Training&&Input.GetKey(KeyCode.H)&&health>0&&!complete)return;
             if(choosing) {ReadChoice();return;}
             if(panel!=Panel.None){ReadPanel();return;}
             if(ShowingMap && health>0 && !complete)return;
@@ -261,8 +263,8 @@ namespace EmberMine
             skill-=dt;
             TickFx(dt);
             if(complete||health<=0){HideBeams();return;}
-            if(Input.GetKeyDown(KeyCode.E)){Interact();if(siteOpen||choosing||panel!=Panel.None){CancelBow();return;}}
-            TickRoom(dt);
+            if(!Training&&Input.GetKeyDown(KeyCode.E)){Interact();if(siteOpen||choosing||panel!=Panel.None){CancelBow();return;}}
+            if(!Training){TickRoom(dt);runTime+=dt;}
             clock+=dt;elapsed+=dt;swing-=dt;grace-=dt;ready-=dt;dash-=dt;shake=Mathf.Max(0,shake-dt*1.65f);
             var move=new Vector2(Input.GetAxisRaw("Horizontal"),Input.GetAxisRaw("Vertical")).normalized;
             if(Input.GetKeyDown(KeyCode.Space) && ready<=0)
@@ -293,10 +295,10 @@ namespace EmberMine
             hero.color=grace>0 && (int)(grace*15)%2==1?new Color(1,.65f,.65f,.5f):Color.white;
             int choice=NumberKey();
             if(choice>=0 && choice!=slot) Equip(choice);
-            if(Input.GetKeyDown(KeyCode.Q) && skill<=0) Storm();
+            if(!Training&&Input.GetKeyDown(KeyCode.Q) && skill<=0) Storm();
             UseWeapon(!waitingClick && Input.GetMouseButton(0),!waitingClick&&Input.GetMouseButtonDown(0),dt);
-            if(mobs.Count>0) Flow(x,y);
-            TickEnemies(dt);
+            if(Training)TickTargets(dt);
+            else if(mobs.Count>0){Flow(x,y);TickEnemies(dt);}
             TickShots(dt);
         }
         void ReleaseMap()

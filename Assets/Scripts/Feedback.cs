@@ -84,6 +84,7 @@ namespace EmberMine
             sound.mute=music.mute=mutedAudio;
         }
         void Sound(int id,float volume=1){
+            if(Training){owner.Sound(id,volume);return;}
             if(!testing&&sound&&!mutedAudio)sound.PlayOneShot(samples[id],volume*.27f);
         }
         void InitAudio(){

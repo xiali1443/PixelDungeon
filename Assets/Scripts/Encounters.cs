@@ -32,6 +32,7 @@ namespace EmberMine
             if(r.Kind==RoomKind.Trial)trialTime=38;
             if(r.Kind==RoomKind.Entrance || r==floor.Treasure)return;
             if(r==floor.Encounter){RevealEvent();if(floor.IsShop)return;}
+            roomHits=runHits;
             foreach(var link in r.Links)Seal(link);
             wave=1;PlanWave();SpawnWave();
         }
