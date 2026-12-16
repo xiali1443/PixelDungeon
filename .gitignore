@@ -1,0 +1,18 @@
+Library/
+Temp/
+Logs/
+UserSettings/
+obj/
+*.csproj
+*.sln
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# OS / crash
+.DS_Store
+Thumbs.db
+sysinfo.txt
+*.stackdump
