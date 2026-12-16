@@ -29,9 +29,10 @@ namespace EmberMine
             used.Clear();relics.Clear();siteOpen=revealed=false;trialTime=0;
             var rng=new System.Random(floor.Seed^92407);
             List<Item> pool=new List<Item>(), rare=new List<Item>();
-            for(int i=2;i<=(int)Item.Veil;i++){
-                if(book[(Item)i].kind==Kind.Support)continue;
-                pool.Add((Item)i);if(book[(Item)i].grade>=3)rare.Add((Item)i);
+            foreach(var item in itemOrder){
+                var w=book[item];
+                if(item==Item.Sword||w.grade==5||w.kind==Kind.Support)continue;
+                pool.Add(item);if(w.grade>=3)rare.Add(item);
             }
             prize=pool[rng.Next(pool.Count)];hidden=rare[rng.Next(rare.Count)];trophy=rare[rng.Next(rare.Count)];
             foreach(var r in floor.Rooms)if((int)r.Kind>=7){
@@ -43,7 +44,18 @@ namespace EmberMine
             }
         }
         Item Evolve(Item item){
-            switch(book[item].kind){
+            var w=book[item];
+            if(w.grade==5)return item;
+            if(w.kind==Kind.Support)return Item.Eclipse;
+            if(w.draw>0)return Item.Starfall;
+            if(item>=FirstNew){
+                switch(w.kind){
+                    case Kind.Melee:return Item.Tempest;
+                    case Kind.Beam:return Item.Conduit;
+                    case Kind.Familiar:return Item.Legion;
+                }
+            }
+            switch(w.kind){
                 case Kind.Melee:return Item.Equinox;
                 case Kind.Beam:return Item.Aurora;
                 case Kind.Volley:return Item.Comet;
@@ -66,7 +78,7 @@ namespace EmberMine
                     return SlotName(i)+"   →   "+(upgrade[i]==2?book[Evolve(w)].name:book[w].kind==Kind.Support?"冷却缩短 15%":"基础伤害 +20%")+"    /    "+ForgeCost(i)+" 金币";
                 case RoomKind.Fusion:
                     int a=First(i),b=Last(i);
-                    if(inventory[a]==Item.None||inventory[b]==Item.None)return "";
+                    if(inventory[a]==Item.None||inventory[b]==Item.None||book[inventory[a]].grade==5)return "";
                     return SlotName(a)+"  +  "+SlotName(b)+"   →   "+book[Evolve(inventory[a])].name+"    /    24 金币";
                 case RoomKind.Draw:if(!revealed)return i==0?"花 12 金币抽取一件武器":"";
                     break;
@@ -125,7 +137,7 @@ namespace EmberMine
                 SpriteIcon(w.icon,x+55,185,31);
                 Label(x+78,155,380,28,w.name+"     "+Rating(w),Rarity[w.grade],15);
                 Label(x+78,183,380,23,w.description,muted);
-            }else Label(x+20,154,450,44,here.Kind==RoomKind.Shrine?"本局生效，献出 1 点生命上限，换取 1 格可恢复护甲":here.Kind==RoomKind.Fusion?"消耗两件武器，按前一件的类别合成神话武器":here.Kind==RoomKind.Forge?"每层一次，强化到 +2 后可在下一座锻台进化":"本房间只能领取一次",muted);
+            }else Label(x+20,154,450,44,here.Kind==RoomKind.Shrine?"本局生效，献出 1 点生命上限，换取 1 格可恢复护甲":here.Kind==RoomKind.Fusion?"消耗两件武器，按前一件进化，神话不可作主材":here.Kind==RoomKind.Forge?"每层一次，强化到 +2 后可在下一座锻台进化":"本房间只能领取一次",muted);
             for(int i=0;i<3;i++){
                 string msg=Option(i);
                 if(msg==""&&here.Kind!=RoomKind.Forge&&here.Kind!=RoomKind.Fusion)continue;

@@ -48,7 +48,7 @@ namespace EmberMine
             shots.Clear();parryTime=0;HideBeams();
         }
         void InitTargets(){
-            ClearProjectiles();ResetMeter();
+            ClearProjectiles();ResetMeter();ResetExpansion();
             foreach(var e in effects)Destroy(e.body.gameObject);
             effects.Clear();
             foreach(var m in mobs)Destroy(m.body.gameObject);
@@ -58,7 +58,7 @@ namespace EmberMine
             familiar=secondPet=null;pet=Item.None;
             petTime=petShot=beamTick=beamHeld=grace=ready=dash=shake=swing=lungeTime=fury=supportDelay=0;
             combo=shields=0;volleyIn=1.4f;
-            health=MaxLife;armor=MaxArmor;
+            health=MaxLife;armor=practiceItem==Item.Mender?1:MaxArmor;
             if(book[practiceItem].kind==Kind.Support){health=3;armor=1;}
             perks[Mirror]=formation==3?1:0;
             inventory[0]=practiceItem;
@@ -109,7 +109,9 @@ namespace EmberMine
             int delta=Input.mouseScrollDelta.y<0?1:
                 Input.mouseScrollDelta.y>0?-1:0;
             if(delta!=0){
-                practiceItem=(Item)(((int)practiceItem-1+book.Count+delta)%book.Count+1);
+                var choices=owner.catalogue;
+                int index=(choices.IndexOf(practiceItem)+choices.Count+delta)%choices.Count;
+                practiceItem=choices[index];owner.page=index/8;
                 InitTargets();return true;
             }
             if(Input.GetKeyDown(KeyCode.E)){formation=(formation+1)%4;InitTargets();return true;}
@@ -142,12 +144,12 @@ namespace EmberMine
                 Label(x,430,14,14,(i+1).ToString(),muted,11);
             }
             string status=formation==3?"已反弹 "+deflections+" 枚   ·   切近战迎击":
-                Hand.kind==Kind.Support?"生命 "+health+"   护甲 "+armor+"   护盾 "+shields:
+                Hand.kind==Kind.Support||pet==Item.Mender?"生命 "+health+"   护甲 "+armor+"   护盾 "+shields:
                 "左键攻击    1–3 切换";
             Label(width/2-35,429,225,22,status,aqua,13);
-            Label(width/2-35,453,225,22,fury>0?"战歌生效中":supportDelay>0?"增益冷却  "+supportDelay.ToString("0.0")+" 秒":"练习不改变冒险进度",muted,12);
+            Label(width/2-35,453,225,22,Equipped==Item.Focus?"热度  "+Heat+" / 3":ActiveCharm!=""?ActiveCharm:fury>0?"战歌生效中":supportDelay>0?"增益冷却  "+supportDelay.ToString("0.0")+" 秒":"练习不改变冒险进度",muted,12);
             Box(new Rect(0,502,width,38),ink);
-            Label(0,502,width,38,"WASD 移动     滚轮 换武器     E 换阵型     R 重置     Esc 返回图鉴",Color.white,13);
+            Label(0,502,width,38,"WASD 移动     滚轮 换武器（"+filters[owner.filter]+"）    E 换阵型     R 重置     Esc 返回图鉴",Color.white,13);
         }
     }
 }

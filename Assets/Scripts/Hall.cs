@@ -16,7 +16,38 @@ namespace EmberMine
         static readonly string[] actors={"wizzard_m","knight_m","elf_f"};
         static readonly string[] traits={"雷潮冷却缩短 0.5 秒","护甲上限 +1","移速 +10% · 冲刺冷却 −15%"};
         bool Earned(int id)=>(notes&(1<<id))!=0;
+        readonly List<Item> catalogue=new List<Item>();
+        static readonly string[] filters={"全部","新增","近战","激光","弹幕","召唤","增益","神话"};
+        int filter;
+        int Pages=>Mathf.Max(1,(catalogue.Count+7)/8);
+        string SourceHint(Item item){
+            string route=null;
+            switch(item){
+                case Item.Sword:return "初始装备  ·  每次冒险携带";
+                case Item.Equinox:route="原有近战（如矿工短剑）";break;
+                case Item.Aurora:route="原有激光（如极光线圈）";break;
+                case Item.Comet:route="除弓弩外的弹幕武器";break;
+                case Item.Covenant:route="原有召唤（如夜巡魔印）";break;
+                case Item.Tempest:route="新增近战（如飞返环刃）";break;
+                case Item.Starfall:route="任意非神话弓弩";break;
+                case Item.Conduit:route="新增激光（如聚焦光炬）";break;
+                case Item.Legion:route="新增召唤（如驻地弩台）";break;
+                case Item.Eclipse:route="任意非神话增益装备";break;
+            }
+            if(route!=null)return "以"+route+"为主材，锻造进化或熔炉融合";
+            return book[item].kind==Kind.Support?"宝箱、商店、伏击战利品":
+                book[item].grade>=3?"宝箱、商店、伏击、转盘、限时试炼、密室":"宝箱、商店、伏击、转盘";
+        }
+        void FilterBook(int index){
+            page=0;filter=index;catalogue.Clear();
+            foreach(var item in itemOrder){
+                var w=book[item];
+                if(index==0||index==1&&item>=FirstNew||index==7&&w.grade==5||
+                    index>=2&&index<=6&&(int)w.kind==index-2)catalogue.Add(item);
+            }
+        }
         void InitHall(){
+            FilterBook(0);
             hall=!testing;paused=false;
             if(!testing){
                 ReadJournal(PlayerPrefs.GetString(HistoryKey,""));
@@ -49,6 +80,7 @@ namespace EmberMine
             record="";
             if(!testing){PlayerPrefs.DeleteKey(SaveKey);PlayerPrefs.Save();}
         }
+        static Item SavedItem(int id)=>id==42?Item.Pike:id==51?Item.Focus:(Item)id;
         bool Restore(){
             if(string.IsNullOrEmpty(record))return false;
             var data=record.Split(',');
@@ -58,7 +90,11 @@ namespace EmberMine
             for(int i=0;i<v.Length;i++)if(!int.TryParse(data[i],out v[i])||(i>0&&v[i]<0))return false;
             int trades=v.Length==legacyLength?0:v[legacyLength];
             if(v[1]>8||v[2]>2||v[3]<1||v[3]>10||trades>9||v[6]>2||v[7]>3||v[9+v[6]]==0)return false;
-            for(int i=0;i<3;i++)if(v[i+9]>book.Count||v[i+12]>2)return false;
+            for(int i=0;i<3;i++){
+                Item item=SavedItem(v[i+9]);
+                if((item!=Item.None&&!book.ContainsKey(item))||v[i+12]>2)return false;
+                v[i+9]=(int)item;
+            }
             for(int i=0;i<perks.Length;i++)if(v[15+i]>(i<4?3:1))return false;
             if(v[3]>6+v[7]+v[15+23]-trades || v[4]>3+v[15+21]+(v[2]==1?1:0)+trades)return false;
             BeginLog();
@@ -87,8 +123,8 @@ namespace EmberMine
         void ReadHall(){
             if(ignoreHallFrame==Time.frameCount)return;
             if(tab==2){
-                if(Input.GetKeyDown(KeyCode.LeftArrow))page=(page+4)%5;
-                if(Input.GetKeyDown(KeyCode.RightArrow))page=(page+1)%5;
+                if(Input.GetKeyDown(KeyCode.LeftArrow))page=(page+Pages-1)%Pages;
+                if(Input.GetKeyDown(KeyCode.RightArrow))page=(page+1)%Pages;
             }
             if(Input.GetKeyDown(KeyCode.Escape)){
                 if(tab!=0)tab=0;else if(paused)Resume();return;
@@ -128,14 +164,14 @@ namespace EmberMine
                 bool can=paused||!string.IsNullOrEmpty(record);
                 if(ActionButton(cx-166,305,332,46,paused?"继续探索":can?"继续上次冒险   /   小关入口":"选择角色    ·    开始冒险",gold))Resume();
                 if(can&&ActionButton(cx-166,360,332,38,"开启新冒险",aqua))tab=1;
-                if(ActionButton(cx-166,can?407:361,152,39,"图鉴与试炼   "+seenItems.Count+"/40",aqua)){tab=2;page=0;}
+                if(ActionButton(cx-166,can?407:361,152,39,"图鉴与试炼   "+seenItems.Count+"/"+book.Count,aqua)){tab=2;FilterBook(0);}
                 if(ActionButton(cx-8,can?407:361,84,39,"成就",muted))tab=3;
                 if(ActionButton(cx+82,can?407:361,84,39,"战绩",muted))tab=4;
                 if(!Application.isEditor&&ActionButton(cx-63,502,126,28,"退出游戏",muted))Application.Quit();
                 Label(0,465,width,32,"Enter  确认       Esc  暂停或返回       M  声音"+(mutedAudio?"关":"开"),muted,12);
                 return;
             }
-            Label(x,62,622,45,tab==1?"选择探险者":tab==2?"武器图鉴    /    点击试用":tab==4?"最 近 战 绩":"远 征 成 就",gold,23);
+            if(tab!=2)Label(x,62,622,45,tab==1?"选择探险者":tab==4?"最 近 战 绩":"远 征 成 就",gold,23);
             if(tab==1){
                 for(int i=0;i<3;i++){
                     float a=x+i*210;
@@ -149,8 +185,11 @@ namespace EmberMine
                 }
                 if(ActionButton(cx-145,371,290,47,string.IsNullOrEmpty(record)?"带上短剑出发":"出发并替换旧进度",gold)){StartSelected();return;}
             }else if(tab==2){
-                for(int i=0;i<8;i++){
-                    Item w=(Item)(page*8+i+1);
+                for(int i=0;i<filters.Length;i++)
+                    if(ActionButton(x+78*i,66,75,36,filters[i],i==filter?gold:muted))FilterBook(i);
+                Item highlighted=Item.None;
+                for(int i=0;i<8&&page*8+i<catalogue.Count;i++){
+                    Item w=catalogue[page*8+i];
                     var entry=book[w];bool found=seenItems.Contains(w);
                     float a=x+i%2*314,b=115+i/2*80;
                     var tile=new Rect(a,b,308,73);
@@ -160,12 +199,13 @@ namespace EmberMine
                     Label(a+64,b+4,239,23,(found?"已收集   ":"未收集   ")+entry.name,Rarity[entry.grade],14,true);
                     Label(a+64,b+25,239,19,Rating(entry),muted,11,true);
                     Label(a+64,b+42,238,30,entry.description,Color.white,11,true);
-                    if(hover)Label(a+242,b+4,62,23,"试用",gold,12);
+                    if(hover){highlighted=w;Label(a+242,b+4,62,23,"试用",gold,12);}
                     if(GUI.Button(tile,GUIContent.none,GUIStyle.none)){Train(w);return;}
                 }
-                if(ActionButton(x,451,110,36,"上一页",aqua))page=(page+4)%5;
-                if(ActionButton(x+512,451,110,36,"下一页",aqua))page=(page+1)%5;
-                Label(0,488,width,24,(page+1)+"  /  5      ·      练习可用全部武器，不解锁图鉴",muted);
+                if(Pages>1&&ActionButton(x,451,110,36,"上一页",aqua))page=(page+Pages-1)%Pages;
+                if(Pages>1&&ActionButton(x+512,451,110,36,"下一页",aqua))page=(page+1)%Pages;
+                Label(0,489,width,22,(page+1)+" / "+Pages+"   ·   "+catalogue.Count+" 件   ·   点击试用，练习不解锁图鉴",muted,12);
+                Label(0,511,width,23,highlighted==Item.None?"悬停查看获得方式":SourceHint(highlighted),highlighted==Item.None?muted:gold,12);
             }else if(tab==4)DrawHistory(x);
             else{
                 for(int i=1;i<medals.Length;i++){

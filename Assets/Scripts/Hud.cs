@@ -170,8 +170,8 @@ namespace EmberMine
                 Frame(new Rect(width/2-95,12,190,31),edge);
                 Label(0,12,width,31,waveWait>0?"第二波即将出现":"第 "+wave+" / 2 波      剩余 "+mobs.Count+" 只",waveWait>0?gold:Color.white,14);
             }
-            string status=(shields>0?"护盾 ×"+shields+"   ":"")+(fury>0?"战歌 "+Mathf.CeilToInt(fury)+"s   ":"")+
-                (familiar?pet==Item.Covenant?"长夜誓约":"召唤 "+Mathf.CeilToInt(petTime)+"s":"");
+            string status=(shields>0?"护盾 ×"+shields+"   ":"")+(ActiveCharm!=""?ActiveCharm+"  ":fury>0?"战歌 "+Mathf.CeilToInt(fury)+"s   ":"")+
+                (familiar?book[pet].grade==5?book[pet].name:"召唤 "+Mathf.CeilToInt(petTime)+"s":"");
             if(status.Length>0){Box(new Rect(12,127,216,24),ink);Label(21,127,204,24,status,aqua,12,true);}
             float offset=Fighting?34:0;
             for(int i=0;i<3;i++){
@@ -188,6 +188,7 @@ namespace EmberMine
             }
             DrawCharge(width,offset);
             string weaponLabel=SlotName(slot)+"   ·   "+Grades[Hand.grade]+" "+classNames[(int)Hand.kind];
+            if(Equipped==Item.Focus&&Heat>0)weaponLabel+="   热度 "+Heat+"/3";
             if(Hand.kind==Kind.Support&&supportDelay>0)weaponLabel+="   "+Mathf.CeilToInt(supportDelay)+"s";
             Box(new Rect(width/2-120,424+offset,240,24),ink);
             Label(0,424+offset,width,24,weaponLabel,Rarity[Hand.grade]);

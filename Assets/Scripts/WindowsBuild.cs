@@ -12,9 +12,9 @@ namespace EmberMine
         public static void Export()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)return;
-            string output=Path.GetFullPath(Path.Combine(Application.dataPath,"../../PixelDungeon_v1.2_Win64"));
+            string output=Path.GetFullPath(Path.Combine(Application.dataPath,"../../PixelDungeon_v1.3.1_Win64"));
             Directory.CreateDirectory(output);
-            PlayerSettings.bundleVersion="1.2";
+            PlayerSettings.bundleVersion="1.3.1";
             PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth=1280;
             PlayerSettings.defaultScreenHeight=720;

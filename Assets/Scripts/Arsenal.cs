@@ -6,7 +6,9 @@ namespace EmberMine
     public sealed partial class MineRun
     {
         enum Kind { Melee, Beam, Volley, Familiar, Support }
-        enum Item { None, Sword, Axe, Moon, Ray, Prism, Spark, Wand, Imp, Angel, Fury, Ward, Frost, Reaper, StormRod, Dusk, Spear, Hammer, IceBow, Ember, Jade, Wisp, Bastion, Blade, Maul, Wheel, Sabre, Drill, Triple, Nova, Cannon, Needle, Scatter, Pulse, Sweep, Sentinel, Veil, Equinox, Comet, Aurora, Covenant }
+        enum Item { None, Sword, Axe, Moon, Ray, Prism, Spark, Wand, Imp, Angel, Fury, Ward, Frost, Reaper, StormRod, Dusk, Spear, Hammer, IceBow, Ember, Jade, Wisp, Bastion, Blade, Maul, Wheel, Sabre, Drill, Triple, Nova, Cannon, Needle, Scatter, Pulse, Sweep, Sentinel, Veil, Equinox, Comet, Aurora, Covenant,
+            // IDs 42 and 51 are retired. Keep the remaining save IDs stable.
+            Disc, Quake=43, Pike, Shard, Skip, Mine, StormBow, Echo, Focus, Axis=52, Turret, Orbit, Bomber, Mender, Sand, Boots, Halo, Tempest, Starfall, Conduit, Legion, Eclipse }
         sealed class Weapon
         {
             public readonly string name,description;
@@ -28,6 +30,7 @@ namespace EmberMine
         }
         static readonly string[] classNames={"近战","激光","弹幕","召唤","增益"};
         readonly Dictionary<Item,Weapon> book=new Dictionary<Item,Weapon>();
+        List<Item> itemOrder;
         readonly Item[] inventory=new Item[3];
         Item Equipped=>inventory[slot];
         Weapon Hand=>book[Equipped];
@@ -73,6 +76,9 @@ namespace EmberMine
             book[Item.Comet]=new Weapon("群星坠落",Kind.Volley,art.Item("iron-weapons",80,256,9),0.65f,-135,"追踪爆裂弹三连发",6,9,3,0,true);
             book[Item.Aurora]=new Weapon("天幕棱镜",Kind.Beam,art.Item("steel-weapons",64,288,9),0.19f,-135,"双束激光，自带墙面折射",3,8,2,0,true);
             book[Item.Covenant]=new Weapon("长夜誓约",Kind.Familiar,art.Item("books",96,112,13),0.48f,0,"四发追踪魔灵，持续至换关",4,10,4,0,true);
+            InitExpansion();
+            itemOrder=new List<Item>(book.Keys);
+            itemOrder.Sort();
             drawnBow=art.Icon("weapon_bow_2");
             restingBow=art.Icon("weapon_bow");
             InitMapIcons();
@@ -111,7 +117,7 @@ namespace EmberMine
             arrow.velocity*=Mathf.Lerp(.92f,1.85f,charge);
             arrow.body.transform.localScale=new Vector3(1.55f+1.15f*charge,.8f+.38f*charge,1);
         }
-        bool Twin=>Equipped==Item.Prism||Equipped==Item.Sweep||Equipped==Item.Aurora;
+        bool Twin=>Equipped==Item.Axis||Equipped==Item.Prism||Equipped==Item.Sweep||Equipped==Item.Aurora;
         bool Spin=>Equipped==Item.Wheel||Equipped==Item.Reaper||Equipped==Item.Equinox;
         int Pow(int damage,int index=-1)=>Mathf.CeilToInt(damage*(1+.20f*upgrade[index<0?slot:index]));
         const int BeamParts=16;
@@ -124,7 +130,7 @@ namespace EmberMine
         float SpeedFactor=>(1+.16f*perks[0])*(fury>0?1.6f:1);
         void StartWeapons()
         {
-            CancelBow();fury=supportDelay=petTime=beamTick=parryTime=0; pet=Item.None;shields=0;
+            ResetExpansion();CancelBow();fury=supportDelay=petTime=beamTick=parryTime=0; pet=Item.None;shields=0;
             familiar=secondPet=ghost=null;beamHeld=0;combo=0;
             for(int i=0;i<4;i++) for(int j=0;j<BeamParts;j++)
             {
@@ -152,7 +158,7 @@ namespace EmberMine
         void UseWeapon(bool held,bool pressed,float dt)
         {
             fury-=dt; supportDelay-=dt; beamTick-=dt;
-            TickPet(dt);TickGhost(dt);
+            TickExpansion(dt);TickPet(dt);TickGhost(dt);
             if(Hand.draw>0)TickBow(held,pressed,dt);
             else if(Hand.kind==Kind.Beam && held && swing<=0)
             {
@@ -162,7 +168,7 @@ namespace EmberMine
                 for(int i=0;i<rays;i++)
                 {
                     Vector2 side=new Vector2(-aim.y,aim.x)*(i==0?-1:1);
-                    Beam(i,rays==1?player:player+side*.23f,rays==1?aim:(aim-side*(Equipped==Item.Sweep?.38f*Mathf.Sin(beamHeld*4):.07f)).normalized,beamTick<=0);
+                    Beam(i,rays==1||Equipped==Item.Axis?player:player+side*.23f,Equipped==Item.Axis?(i==0?aim:-aim):rays==1?aim:(aim-side*(Equipped==Item.Sweep?.38f*Mathf.Sin(beamHeld*4):.07f)).normalized,beamTick<=0);
                 }
                 if(beamTick<=0) beamTick=Hand.delay/SpeedFactor;
             }
@@ -174,11 +180,11 @@ namespace EmberMine
             }
             float t=elapsed/(Hand.delay*.65f/SpeedFactor);
             float rotation=Hand.kind!=Kind.Melee||t>=1?Angle(aim):Angle(attackDir)+Mathf.Lerp(66,-65,t);
-            if(Thrust && t<1) rotation=Angle(attackDir);
+            if((Thrust||Equipped==Item.Pike) && t<1) rotation=Angle(attackDir);
             if(Spin && t<1) rotation=Angle(attackDir)+90-360*t;
-            if(Hand.kind==Kind.Support || Hand.kind==Kind.Familiar || Equipped==Item.Dusk||Equipped==Item.Cannon||Equipped==Item.Nova) rotation=0;
+            if(Hand.kind==Kind.Support || Hand.kind==Kind.Familiar || Equipped==Item.Mine||Equipped==Item.Skip||Equipped==Item.Dusk||Equipped==Item.Cannon||Equipped==Item.Nova) rotation=0;
             blade.transform.rotation=Quaternion.Euler(0,0,rotation+Hand.angle);
-            blade.flipY=Equipped==Item.Spark && aim.x<0;
+            blade.flipY=(Equipped==Item.Spark||Equipped==Item.Shard) && aim.x<0;
             blade.sortingOrder=aim.y>.45f && elapsed>.23f?5:7;
             Vector2 facing=Hand.kind==Kind.Melee?Turn(Vector2.right,rotation):aim;
             // A drawn bow stays at arm's length, with the string pulled toward the hero.
@@ -186,7 +192,8 @@ namespace EmberMine
             if(Hand.draw>0){
                 // Inventory art can be diagonal. The in-world sprite is authored facing right.
                 blade.sprite=drawing?drawnBow:restingBow;
-                blade.color=Equipped==Item.IceBow?new Color(1.1f,1.5f,2.3f):Equipped==Item.Needle?new Color(1.6f,1.8f,1):new Color(2,1.35f,.75f);
+                blade.color=Equipped==Item.Starfall?new Color(1.95f,1.1f,3.2f):Equipped==Item.StormBow?new Color(.9f,2.2f,2.6f):
+                    Equipped==Item.IceBow?new Color(1.1f,1.5f,2.3f):Equipped==Item.Needle?new Color(1.6f,1.8f,1):new Color(2,1.35f,.75f);
                 nockedArrow.enabled=drawing;
                 if(nockedArrow.gameObject.activeSelf!=drawing)nockedArrow.gameObject.SetActive(drawing);
                 if(nockedArrow.enabled){
@@ -208,6 +215,7 @@ namespace EmberMine
             if(Hand.kind==Kind.Support)
             {
                 supportDelay=Hand.delay*(Has(33)?.7f:1)*(1-.15f*upgrade[slot]);
+                if(ActivateCharm())return;
                 if(Equipped==Item.Veil){grace=2;ready=0;Fx("Mira/void_eye",player,3);return;}
                 if(Equipped==Item.Bastion){
                     armor=MaxArmor;Fx("Mira/radiant_aegis",player,5);
@@ -223,9 +231,11 @@ namespace EmberMine
             }
             if(Hand.kind==Kind.Familiar)
             {
+                RemoveSatellites();
                 if(familiar) Destroy(familiar.gameObject);
                 if(secondPet)Destroy(secondPet.gameObject);
-                pet=Equipped;petPower=Pow(Hand.damage); petTime=pet==Item.Covenant?99999:14;petShot=0;
+                pet=Equipped;petPower=Pow(Hand.damage); petTime=Hand.grade==5?99999:14;petShot=0;
+                if(DeployCompanion())return;
                 familiarFrames=Cycle(pet==Item.Wisp?"goblin_idle":pet==Item.Imp?"imp_idle":"angel_idle");
                 familiar=Draw("Familiar",familiarFrames[0],player,5,.94f);
                 if(Has(17))secondPet=Draw("Twin",familiarFrames[0],player,5,.9f);
@@ -239,7 +249,7 @@ namespace EmberMine
                     Equipped==Item.Scatter||Equipped==Item.Nova?8:0;
                 if(Hand.draw>0)Fx("Mira/steel_muzzle_flash",player+aim,1+charge,Angle(aim));
                 else if(style==0)Fx("Mira/steel_muzzle_flash",player+aim*1.1f,1.4f,Angle(aim));
-                int n=Hand.hits+perks[4]*2;
+                int n=(Equipped==Item.Echo?1:Hand.hits)+perks[4]*2;
                 for(int i=0;i<n;i++){
                     float offset=i-(n-1)*.5f;
                     Vector2 muzzle=player;
@@ -248,11 +258,14 @@ namespace EmberMine
                         if(Clear(test,.08f,Fighting))muzzle=test;
                     }
                     var dir=Turn(aim,Equipped==Item.Nova?360f*i/n:Equipped==Item.Triple?0:offset*10);
-                    if(Hand.draw>0)ShootArrow(muzzle,dir,style,charge);
-                    else Fire(muzzle,dir,false,Pow(Hand.damage),style);
+                    if(Hand.draw>0){
+                        ShootArrow(muzzle,dir,style,charge);
+                        if(charge>=1)EmpowerArrow(muzzle,dir);
+                    }else if(!FireSpecial(muzzle,dir))Fire(muzzle,dir,false,Pow(Hand.damage),style);
                 }
                 return;
             }
+            if(SpecialMelee())return;
             bool heavy=Equipped==Item.Axe, moon=Equipped==Item.Moon||Equipped==Item.Sabre||Equipped==Item.Equinox;
             bool reaper=Spin, hammer=Equipped==Item.Hammer||Equipped==Item.Maul;
             float reach=reaper?3.12f:hammer?3.55f:Thrust?2.45f:heavy?2.9f:2.68f;
@@ -315,9 +328,9 @@ namespace EmberMine
                 if(!Clear(from+dir*d,.04f,Fighting)) break;
                 length=d;
             }
-            string id=Twin?"Mira/ruby_helix_":Equipped==Item.Jade?"Mira/jade_resonance_":"Mira/ion_laser_";
+            string id=Equipped==Item.Focus||Twin?"Mira/ruby_helix_":Equipped==Item.Jade?"Mira/jade_resonance_":"Mira/ion_laser_";
             int frame=(int)(clock*12)%8;
-            float height=Twin?.8f:1.1f,cap=Mathf.Min(height,length*.5f),span=length-2*cap;
+            float height=Equipped==Item.Focus?.8f+.17f*Heat: Twin?.8f:1.1f,cap=Mathf.Min(height,length*.5f),span=length-2*cap;
             int repeats=Mathf.CeilToInt(span/(2*height));
             float part=span/Mathf.Max(1,repeats);
             for(int j=0;j<BeamParts;j++){
@@ -341,12 +354,31 @@ namespace EmberMine
                 var v=prop.Target-from;float d=Vector2.Dot(dir,v);
                 if(prop.hp>0 && d>=0 && d<=length+.3f && (v-dir*d).magnitude<(prop.Wall?1.45f:.6f))StrikeProp(prop,Mathf.Max(3,Hand.damage));
             }
+            Mob first=null;float closest=length+1;
             for(int i=mobs.Count-1;i>=0;i--)
             {
                 Vector2 p=mobs[i].body.transform.position,v=p-from;
                 float d=Vector2.Dot(dir,v);
                 if(d>=0 && d<=length && (v-dir*d).magnitude<(mobs[i].boss?1.8f:.65f))
-                    {if(Equipped==Item.Jade)mobs[i].slow=.65f;Hurt(i,Pow(Hand.damage)+(Has(16)&&beamHeld>=1?2:0),"Tiny/hit_spark_frost",Equipped==Item.Pulse?.7f:0);}
+                {
+                    var m=mobs[i];
+                    if(Equipped==Item.Jade)m.slow=.65f;
+                    if(Equipped==Item.Conduit&&d<closest){first=m;closest=d;}
+                    Hurt(i,Pow(Hand.damage+Heat)+(Has(16)&&beamHeld>=1?2:0),"Tiny/hit_spark_frost",Equipped==Item.Pulse?.7f:0);
+                }
+            }
+            if(first!=null)ChainLightning(first);
+        }
+        int Heat=>Equipped==Item.Focus?Mathf.Min(3,(int)(beamHeld/.55f)):0;
+        void ChainLightning(Mob first){
+            Vector2 at=first.body.transform.position;
+            var seen=new HashSet<Mob>{first};
+            for(int n=0;n<3;n++){
+                Mob target=ClosestTarget(at,4.85f,seen);
+                if(target==null)break;
+                Vector2 to=target.body.transform.position;
+                Trace(at,to,"Mira/ion_laser_mid",.63f);seen.Add(target);
+                Hurt(mobs.IndexOf(target),Pow(3),"Magic/spark",0);at=to;
             }
         }
         SpriteRenderer secondPet,ghost;float ghostTime,ghostTick;int petPower;
@@ -364,7 +396,8 @@ namespace EmberMine
         {
             if(!familiar) return;
             petTime-=dt;petShot-=dt;
-            if(petTime<=0) {if(secondPet)Destroy(secondPet.gameObject);Destroy(familiar.gameObject);familiar=null;pet=Item.None;return;}
+            if(petTime<=0) {RemoveSatellites();if(secondPet)Destroy(secondPet.gameObject);if(familiar)Destroy(familiar.gameObject);familiar=null;pet=Item.None;return;}
+            if(TickCompanion(dt))return;
             Vector2 p=player+new Vector2(Mathf.Cos(clock*2)*1.15f,.95f+Mathf.Sin(clock*2)*.42f);
             if(!Clear(p,.15f,Fighting)) p=player;
             familiar.transform.position=p;familiar.sprite=familiarFrames[(int)(clock*9)%4];

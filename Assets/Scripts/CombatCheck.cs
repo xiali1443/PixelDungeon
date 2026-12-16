@@ -45,7 +45,7 @@ namespace EmberMine
         }
         void Check(bool condition,string message)
         {
-            if(!condition)throw new System.InvalidOperationException("[V12] check failed "+Code(stage)+" / "+message);
+            if(!condition)throw new System.InvalidOperationException("[V13] check failed "+Code(stage)+" / "+message);
         }
         void Warp(FloorPlan.Room room,int distance=0)
         {
@@ -107,7 +107,7 @@ namespace EmberMine
             inventory[0]=Item.StormRod;Equip(0);Attack();
             for(int n=0;n<6;n++)TickShots(.04f);
             Check(mobs[1].hp==87,"lightning");
-            Debug.Log("[V12] Parry, return, cooldown, switching, piercing, lightning OK");
+            Debug.Log("[V13] Parry, return, cooldown, switching, piercing, lightning OK");
         }
         void ArrangeTargets()
         {
@@ -148,7 +148,7 @@ namespace EmberMine
                 for(int j=0;j<10;j++)StepLunge(.02f);
                 Check(Inside(player,.32f),"lunge cannot cross seal");
             }
-            Debug.Log("[V12] Armor, boxes, shortcuts, thrust travel and single hit OK");
+            Debug.Log("[V13] Armor, boxes, shortcuts, thrust travel and single hit OK");
         }
         void FindSite(RoomKind kind){
             if(!floor.Rooms.Exists(r=>r.Kind==kind)){
@@ -194,7 +194,7 @@ namespace EmberMine
             NewRun(1998);perks[4]=perks[11]=1;inventory[0]=Item.Needle;Equip(0);
             UseWeapon(true,true,1);UseWeapon(false,false,.01f);
             Check(shots.Count==3&&shots[0].passes==5,"split and pierce perks");
-            Debug.Log("[V12] Bow direction, tap, full charge, release, switching, pierce and perks OK");
+            Debug.Log("[V13] Bow direction, tap, full charge, release, switching, pierce and perks OK");
         }
         void TestExpansion(){
             NewRun(1998);
@@ -255,7 +255,7 @@ namespace EmberMine
                     Check(warnings.Count>0,"special telegraph");TickThreats(3);
                 }
             }
-            Debug.Log("[V12] 7 sites, load, 4 combos, enemy actions, boss phases OK");
+            Debug.Log("[V13] 7 sites, load, 4 combos, enemy actions, boss phases OK");
         }
         IEnumerator TestPractice(){
             NewRun(1998);
@@ -296,6 +296,7 @@ namespace EmberMine
             a.aim=Vector2.right;a.hero.flipX=a.scarf.flipX=false;a.scarf.transform.position=a.player+new Vector2(-.85f,.14f);
             a.UseWeapon(true,true,.02f);
             yield return new WaitForEndOfFrame();Capture("practice12");
+            a.TestTechniques();yield return Showcase(a);
             a.LeaveTraining();yield return null;
             Check(!trainer&&here==beforeRoom&&player==beforePlayer&&mobs.Count==count&&current==record&&seenItems.Count==seen,"paused run intact");
             Resume();Check(!hall&&content.gameObject.activeSelf,"back to run");
@@ -307,12 +308,12 @@ namespace EmberMine
             string encoded=JsonUtility.ToJson(journal);journal=new Journal();ReadJournal(encoded);
             Check(journal.runs.Count==1&&journal.runs[0].seed==1998,"history roundtrip");
             NewRun(1998);confirmRestart=2;RestartNow();Check(runSeed==1998&&confirmRestart==0,"confirmed retry");
-            EndEntry();Debug.Log("[V12] Practice, isolation, travel, journal, restart and save compatibility OK");
+            EndEntry();Debug.Log("[V13] Practice, isolation, travel, journal, restart and save compatibility OK");
         }
         IEnumerator Exercise()
         {
             yield return null;
-            Debug.Log("[V12] QA start");TestCut();TestNewRules();TestBows();TestExpansion();yield return TestPractice();
+            Debug.Log("[V13] QA start");TestCut();TestNewRules();TestBows();TestExpansion();TestSources();yield return TestPractice();
             NewRun(1998);FindSite(RoomKind.Shrine);Interact();
             yield return null;yield return new WaitForEndOfFrame();Capture("altar7");
             foreach(var w in new[]{Item.IceBow,Item.Needle,Item.Triple}){
@@ -323,7 +324,9 @@ namespace EmberMine
                 UseWeapon(true,true,.5f);
                 yield return new WaitForEndOfFrame();Capture("bow8"+w);
             }
-            NewRun(1998);hall=true;tab=0;yield return null;yield return new WaitForEndOfFrame();Capture("hall12");tab=2;page=4;yield return null;yield return new WaitForEndOfFrame();Capture("index12");hall=false;
+            NewRun(1998);hall=true;tab=0;yield return null;yield return new WaitForEndOfFrame();Capture("hall12");tab=2;page=4;yield return null;yield return new WaitForEndOfFrame();Capture("index12");FilterBook(1);
+            for(int p=0;p<Pages;p++){page=p;yield return null;yield return new WaitForEndOfFrame();Capture("new"+p+"13");}
+            FilterBook(0);hall=false;
             NewRun(1998);
             FindSite(RoomKind.Fusion);inventory[1]=Item.Triple;coins=35;Interact();
             yield return null;yield return new WaitForEndOfFrame();Capture("fusion7");
@@ -355,14 +358,17 @@ namespace EmberMine
                     int n=shots.Count;
                     Attack();
                     if(entry.Key==Item.Moon||Hand.kind==Kind.Volley)Check(shots.Count>n,"projectiles");
-                    if(Hand.kind==Kind.Familiar){TickPet(.02f);Check(familiar && shots.Count>n,"pet");}
+                    if(Hand.kind==Kind.Familiar){
+                        TickPet(.02f);
+                        Check(familiar && (shots.Count>n||entry.Key==Item.Orbit||entry.Key==Item.Bomber),"pet "+entry.Key);
+                    }
                     if(entry.Key==Item.Fury) Check(fury>0,"speed buff");
                     if(entry.Key==Item.Ward) Check(shields==2,"ward");
                 }
                 foreach(var m in mobs)m.hp=m.max=999;
             }
-            Check(book.Count==40,"weapons");
-            Debug.Log("[V12] 40 weapon actions OK");
+            Check(book.Count==62,"weapons");
+            Debug.Log("[V13] 62 weapon actions OK");
             NewRun(20261216);
             int shops=0,ambushes=0,bossCount=0,choices=0;
             for(int i=0;i<9;i++)
@@ -471,7 +477,7 @@ namespace EmberMine
             for(int j=-3;j<=3;j++)Fire(player+new Vector2(2.15f+.12f*Mathf.Abs(j),j*.78f),new Vector2(-1,-j*.13f).normalized,true);
             for(int j=-2;j<=2;j++)Fire(player+new Vector2(5,j*1.5f),Vector2.left,true);
             Attack();yield return new WaitForSeconds(.095f);yield return new WaitForEndOfFrame();Capture("reflect7");
-            Debug.Log($"[V12] QA PASS / 9 stages / {bossCount} bosses / {shops} shops / {ambushes} ambushes / {choices} perks");
+            Debug.Log($"[V13] QA PASS / 9 stages / {bossCount} bosses / {shops} shops / {ambushes} ambushes / {choices} perks");
             UnityEditor.EditorApplication.isPlaying=false;
         }
     }

@@ -37,8 +37,8 @@ namespace EmberMine
         void PlanLoot()
         {
             var pool=new List<Item>();
-            for(int i=2;i<= (int)Item.Veil;i++)
-                if(System.Array.IndexOf(inventory,(Item)i)<0) pool.Add((Item)i);
+            foreach(var item in itemOrder)
+                if(item!=Item.Sword && book[item].grade<5 && System.Array.IndexOf(inventory,item)<0) pool.Add(item);
             var rng=new System.Random(floor.Seed^79613);
             foreach(var options in new[]{chestItems,stock,spoils})
             {

@@ -26,6 +26,9 @@ namespace EmberMine
             public Vector2 velocity;
             public bool enemy;
             public int damage,style;
+            public Item technique;
+            public float distance;
+            public bool returning;
             public HashSet<Mob> hits;
             public int passes;
             public bool bounce,seeking;
@@ -274,6 +277,7 @@ namespace EmberMine
                 Fx("Kitchen/dash_dust",player+Vector2.down*.48f,3.4f,Angle(dashDir));
             }
             if(dash>0)lungeTime=0;
+            TickBoots();
             if(lungeTime>0)StepLunge(dt);
             else player=Move(player,(dash>0?dashDir*21f:move*6.6f*(Has(28)?1.15f:1)*(role==2?1.1f:1)*(chill>0?.65f:1))*dt,.32f,Fighting);
             if(dash>0 && Has(19))for(int j=mobs.Count-1;j>=0;j--){

@@ -25,6 +25,7 @@ namespace EmberMine
         }
         void Enter(Room r)
         {
+            if(here!=r)ClearDeployments();
             here=r;SetNearby();wave=0;
             if(!visited.Add(r))return;
             if(r.Kind==RoomKind.Secret)Note(3);

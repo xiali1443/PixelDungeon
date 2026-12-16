@@ -30,8 +30,12 @@ namespace EmberMine
                 var saved=JsonUtility.FromJson<Journal>(data);
                 if(saved==null||saved.runs==null)return;
                 saved.runs.RemoveAll(r=>r==null||r.stage<0||r.stage>8||r.role<0||r.role>=jobs.Length||
-                    r.loadout==null||r.loadout.Length!=3||Array.Exists(r.loadout,w=>w<0||w>book.Count));
+                    r.loadout==null||r.loadout.Length!=3||Array.Exists(r.loadout,w=>w!=0&&!book.ContainsKey(SavedItem(w))));
                 if(saved.runs.Count>6)saved.runs.RemoveRange(6,saved.runs.Count-6);
+                // Leave retired icons blank without changing the historical result.
+                foreach(var run in saved.runs)
+                    for(int i=0;i<run.loadout.Length;i++)
+                        if(!book.ContainsKey((Item)run.loadout[i]))run.loadout[i]=0;
                 journal=saved;
             }catch(ArgumentException){Debug.LogWarning("Unreadable journal skipped");}
         }

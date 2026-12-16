@@ -167,8 +167,11 @@ namespace EmberMine
         {
             for(int i=shots.Count-1;i>=0;i--)
             {
-                var s=shots[i]; s.life-=dt;
+                var s=shots[i];
+                float step=s.enemy?dt*BulletTempo:dt;
+                s.life-=step;
                 Vector2 p=s.body.transform.position;
+                if(s.life>0)PrepareTechnique(s,p,step);
                 if(s.seeking){
                     Vector2 seek=Vector2.zero;float nearest=81;
                     foreach(var mob in mobs){
@@ -182,28 +185,33 @@ namespace EmberMine
                     }
                 }
                 if(s.anim!=null)s.body.sprite=s.anim[(int)(clock*14)%s.anim.Length];
-                int count=1+(int)(s.velocity.magnitude*dt/.2f);
+                int count=1+(int)(s.velocity.magnitude*step/.2f);
                 for(int j=0;j<count && s.life>0;j++)
                 {
-                    p+=s.velocity*(dt/count);
-                    if(!s.enemy && HitProp(p,s.damage)){s.life=0;break;}
-                    if(!Clear(p,.08f,Fighting))
+                    Vector2 delta=s.velocity*(step/count);
+                    p+=delta;s.distance+=delta.magnitude;
+                    if(TechniqueTravel(s,p))break;
+                    bool prop=!s.enemy&&HitProp(p,s.damage);
+                    if(prop||!Clear(p,.08f,Fighting))
                     {
+                        if(TechniqueWall(s,p-delta)){p-=delta;break;}
+                        if(prop){s.life=0;break;}
                         if(s.bounce){
-                            s.bounce=false;p-=s.velocity*(dt/count);
-                            if(!Clear(p+Vector2.right*s.velocity.x*(dt/count),.08f,Fighting))s.velocity.x*=-1;else s.velocity.y*=-1;
+                            s.bounce=false;p-=delta;
+                            if(!Clear(p+Vector2.right*delta.x,.08f,Fighting))s.velocity.x*=-1;else s.velocity.y*=-1;
                             s.body.transform.rotation=Quaternion.Euler(0,0,Angle(s.velocity));continue;
                         }
                         s.life=0;Fx("Tiny/hit_spark_mono",p,.85f);break;}
                     if(s.enemy)
                     {
-                        if(TryParry(s,p))break;
+                        if(TryParry(s,p)||Intercept(s,p))break;
                         if(Vector2.Distance(player,p)<.51f) {DamagePlayer();s.life=0;}
                     }
                     else for(int k=mobs.Count-1;k>=0;k--)
                     {
                         var m=mobs[k];
                         if((s.hits!=null&&s.hits.Contains(m)) || Vector2.Distance(p,m.body.transform.position)>(m.boss?1.9f:.61f)) continue;
+                        if(TechniqueImpact(s,m,p,k))break;
                         if(s.style==3||s.style==7){
                             bool flame=s.style==7;
                             if(flame){Fx("Mira/fire_burst",p,4.8f);BlastProps(p,2.7f,s.damage);}
@@ -220,6 +228,7 @@ namespace EmberMine
                             if(s.style==5)Fx("Manu/6",p+Vector2.down*.68f,3.5f);
                             if(s.style==1)Fx("Magic/Fire-bomb",p+Vector2.up*.55f,1.85f);
                             Hurt(k,s.damage,s.style==5?"Magic/spark":"Kitchen/electric_impact",.12f);
+                            if(s.technique==Item.StormBow)Burst(p,2.35f,s.damage/2,"Mira/shock_impact_ring",m);
                             
                         }
                         if(Has(12))for(int z=mobs.Count-1;z>=0;z--)
